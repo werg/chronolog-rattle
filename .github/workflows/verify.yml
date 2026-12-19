@@ -1,0 +1,38 @@
+# Builds the site on Linux and checks the WebAssembly build against a native Linux build of the
+# same sources, on upstream's fixtures. Started by hand from the Actions tab.
+name: verify
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - name: Build the site
+        run: ./scripts/build.sh
+      - name: The module's checksum
+        run: cat site/antt.wasm.sha256
+      - name: Compare with the native build
+        run: ./scripts/verify.sh
+      - name: What a stack overflow does
+        run: ./scripts/stack-probe.sh
+      - name: Upstream's unit tests of the memory code
+        run: ./scripts/unit-tests.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: site
+          path: |
+            site
+            build/compare-core.json
+            build/compare-surface.json
+            build/unit-tests.json
+          include-hidden-files: true

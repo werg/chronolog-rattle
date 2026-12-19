@@ -1,0 +1,35 @@
+<!-- The source of web/card.png, the preview image shown when a link to the page is shared. Rendered at 1200 x 630 with a headless browser. -->
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1200px; height: 630px; background: #0f1012; color: #edece8; font: 24px/1.5 system-ui, -apple-system, sans-serif; overflow: hidden; }
+  .frame { padding: 60px 64px; height: 100%; display: grid; grid-template-rows: auto 1fr auto; }
+  h1 { margin: 0; font-size: 50px; font-weight: 680; letter-spacing: -0.02em; }
+  .sub { color: #9a9ca2; margin-top: 10px; font-size: 25px; }
+  .mark { font: 600 24px ui-monospace, "SF Mono", Menlo, monospace; margin-bottom: 14px; }
+  .mark span { color: #9a9ca2; font-weight: 400; }
+  .k { color: #c3a6f2; } .t { color: #6fcbd3; } .n { color: #e3b35f; } .d { color: #8cb4ff; } .o { color: #9a9ca2; }
+  .row { display: grid; grid-template-columns: 1.5fr 1fr; gap: 24px; align-self: center; }
+  .panel { background: #16171a; border: 1px solid #282a2f; border-radius: 16px; padding: 28px 30px; }
+  pre { margin: 0; font: 22px/1.65 ui-monospace, "SF Mono", Menlo, monospace; }
+  .dim { color: #9a9ca2; }
+  .verdict { color: #4fd18b; font-size: 46px; font-weight: 680; letter-spacing: -0.02em; line-height: 1.15; }
+  .small { color: #9a9ca2; font-size: 21px; margin-top: 10px; }
+  .foot { color: #9a9ca2; font-size: 21px; display: flex; justify-content: space-between; }
+</style>
+<div class="frame">
+  <div>
+    <div class="mark">rattle <span>lite</span></div>
+    <h1>Rattle's proof checker, in your browser</h1>
+    <div class="sub">Paste a proof. AnTT, compiled to WebAssembly, checks it on your machine.</div>
+  </div>
+  <div class="row">
+    <div class="panel"><pre><span class="dim">-- 2 + 2 = 4, by computation.</span>
+<span class="d">two_plus_two</span> <span class="o">:</span> add <span class="n">2</span> <span class="n">2</span> <span class="o">≡</span> <span class="n">4</span>
+two_plus_two <span class="o">=</span> refl</pre></div>
+    <div class="panel"><div class="verdict">Accepted</div><div class="small">3 declarations checked,<br>none rejected.</div></div>
+  </div>
+  <div class="foot"><span>yacinealloul.github.io/rattle-lite</span><span>Unofficial port, not affiliated with Anthropic</span></div>
+</div>

@@ -1,0 +1,15 @@
+rattle-lite
+Copyright 2026 Yacine Alloul
+
+This project is not affiliated with Anthropic.
+
+It builds on Rattle (https://github.com/anthropics/rattle), Copyright 2026 Anthropic PBC,
+licensed under the Apache License, Version 2.0. patches/antt-wasm32.patch is a set of
+changes to AnTT, the proof assistant in that repository, and is a derivative work of it.
+The build takes Rattle's sources at a pinned commit; nothing of Rattle is copied into
+this repository beyond the context lines of that patch.
+
+The site that the build produces carries a WebAssembly build of the patched AnTT and a
+copy of AnTT's library sources. Their licenses and third-party notices are gathered by
+tools/licenses.mjs into site/licenses/, with those of the Rust standard library. wasi-libc,
+which the module links too, is named there without a copy of its notices.

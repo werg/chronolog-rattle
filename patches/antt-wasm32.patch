@@ -1,0 +1,681 @@
+diff --git a/antt/Cargo.lock b/antt/Cargo.lock
+index ea385ff15..b0415aee2 100644
+--- a/antt/Cargo.lock
++++ b/antt/Cargo.lock
+@@ -32,6 +32,7 @@ dependencies = [
+ name = "antt-appendvec"
+ version = "0.0.0"
+ dependencies = [
++ "antt-wasm-sys",
+  "libc",
+ ]
+ 
+@@ -120,6 +121,7 @@ dependencies = [
+ name = "antt-judge"
+ version = "0.0.0"
+ dependencies = [
++ "antt-wasm-sys",
+  "libc",
+  "num-bigint",
+ ]
+@@ -153,6 +155,7 @@ dependencies = [
+ name = "antt-process-sys"
+ version = "0.0.0"
+ dependencies = [
++ "antt-wasm-sys",
+  "libc",
+ ]
+ 
+@@ -234,10 +237,25 @@ name = "antt-values"
+ version = "0.0.0"
+ dependencies = [
+  "antt-judge",
++ "antt-wasm-sys",
+  "libc",
+  "num-bigint",
+ ]
+ 
++[[package]]
++name = "antt-wasm-sys"
++version = "0.0.0"
++dependencies = [
++ "libc",
++]
++
++[[package]]
++name = "antt-web"
++version = "0.0.0"
++dependencies = [
++ "antt-cli",
++]
++
+ [[package]]
+ name = "autocfg"
+ version = "1.5.0"
+diff --git a/antt/crates/antt-appendvec/Cargo.toml b/antt/crates/antt-appendvec/Cargo.toml
+index 49b07c72c..bdfd0ff1f 100644
+--- a/antt/crates/antt-appendvec/Cargo.toml
++++ b/antt/crates/antt-appendvec/Cargo.toml
+@@ -13,3 +13,7 @@ libc.workspace = true
+ 
+ [lints]
+ workspace = true
++
++# The calls of libc that WebAssembly lacks.
++[target.'cfg(target_family = "wasm")'.dependencies]
++antt-wasm-sys = { path = "../antt-wasm-sys" }
+diff --git a/antt/crates/antt-appendvec/src/reserve.rs b/antt/crates/antt-appendvec/src/reserve.rs
+index cd1cd25e8..cb9f708f3 100644
+--- a/antt/crates/antt-appendvec/src/reserve.rs
++++ b/antt/crates/antt-appendvec/src/reserve.rs
+@@ -8,6 +8,9 @@
+ //! address-space limit (`ulimit -v`) shows HERE, at reservation, as an error the caller reports
+ //! and exits on; nothing faults later on that account.
+ 
++#[cfg(target_family = "wasm")]
++use antt_wasm_sys as libc;
++
+ use std::ptr::NonNull;
+ use std::sync::atomic::{AtomicUsize, Ordering};
+ 
+diff --git a/antt/crates/antt-cli/src/lib.rs b/antt/crates/antt-cli/src/lib.rs
+index 0d3621cc1..7104ee87a 100644
+--- a/antt/crates/antt-cli/src/lib.rs
++++ b/antt/crates/antt-cli/src/lib.rs
+@@ -619,7 +619,7 @@ fn replace(path: &std::path::Path, text: &str) -> std::io::Result<()> {
+     let now = std::time::UNIX_EPOCH
+         .elapsed()
+         .map_or(0, |it| it.as_nanos());
+-    beside.push(format!(".{}.{now:x}.fmt", std::process::id()));
++    beside.push(format!(".{}.{now:x}.fmt", antt_terms::process_id()));
+     let mut new = std::fs::File::create_new(&beside)?;
+     let written = (old.metadata())
+         .and_then(|old| new.set_permissions(old.permissions()))
+@@ -1956,7 +1956,7 @@ fn interface(dir: &str, to: &str, opts: CheckOptions, jobs: &Jobs) -> ExitCode {
+     let record = antt_elab::interface::record(&root, &bytes, met);
+     // (A check that has the old file open goes on reading that. And a link in either place is replaced, not written through.)
+     let put = |at: &str, bytes: &[u8]| {
+-        let new = format!("{at}.{}.new", std::process::id());
++        let new = format!("{at}.{}.new", antt_terms::process_id());
+         // (a run that was killed may have left it)
+         let _ = std::fs::remove_file(&new);
+         let mut file = std::fs::File::create_new(&new)?;
+diff --git a/antt/crates/antt-elab/build.rs b/antt/crates/antt-elab/build.rs
+index 04cbe56fa..353359f27 100644
+--- a/antt/crates/antt-elab/build.rs
++++ b/antt/crates/antt-elab/build.rs
+@@ -188,6 +188,18 @@ fn main() {
+         })
+         .collect();
+     settings.sort();
++    // Not upstream: a `--remap-path-prefix` flag names folders of the machine that builds, and
++    // decides nothing of what is elaborated. The stamp leaves such flags out, so that the same
++    // sources give the same stamp, and so the same executable, in whatever folder they are built.
++    for (k, v) in &mut settings {
++        if k == "CARGO_ENCODED_RUSTFLAGS" {
++            let kept: Vec<&[u8]> = v
++                .split(|byte| *byte == 0x1f)
++                .filter(|flag| !flag.starts_with(b"--remap-path-prefix"))
++                .collect();
++            *v = kept.join(&0x1f);
++        }
++    }
+     for (k, v) in &settings {
+         h.str(k);
+         h.bytes(v);
+diff --git a/antt/crates/antt-elab/src/artifact.rs b/antt/crates/antt-elab/src/artifact.rs
+index 49c11bc7a..df7b9b035 100644
+--- a/antt/crates/antt-elab/src/artifact.rs
++++ b/antt/crates/antt-elab/src/artifact.rs
+@@ -441,7 +441,7 @@ fn build_stamp() -> &'static (String, Option<String>) {
+                 let now = std::time::SystemTime::now()
+                     .duration_since(std::time::UNIX_EPOCH)
+                     .map_or(0, |d| d.as_nanos());
+-                let this = format!("unidentified-{}-{now}", std::process::id());
++                let this = format!("unidentified-{}-{now}", antt_terms::process_id());
+                 (format!("src-{sources}.{this}"), Some(why))
+             }
+         }
+diff --git a/antt/crates/antt-elab/src/ast.rs b/antt/crates/antt-elab/src/ast.rs
+index f8553d4f0..ce218e925 100644
+--- a/antt/crates/antt-elab/src/ast.rs
++++ b/antt/crates/antt-elab/src/ast.rs
+@@ -1303,6 +1303,7 @@ pub(crate) fn over_bounds(passes: &Passes, bounds: &LevelBounds) -> Passes {
+ // A larger `Head` costs memory and nesting depth: `Tm::OpApp`, the largest node, holds one, and the scope checker's recursion keeps nodes on the stack.
+ // rustc keeps `Head`'s tag in spare values of `Head::Con`'s vector, which leaves 16 bytes for each other variant. `Global` and `Hole` use
+ // all 16; one byte more makes `Head` 32 bytes and each node 8 larger.
++#[cfg(target_pointer_width = "64")]
+ const _: () = assert!(std::mem::size_of::<Head>() == 24);
+ 
+ /// Which of a sort's derived definitions a [`Head::Derived`] names.
+diff --git a/antt/crates/antt-elab/src/atomic_write.rs b/antt/crates/antt-elab/src/atomic_write.rs
+index bb35260bb..b25e3a170 100644
+--- a/antt/crates/antt-elab/src/atomic_write.rs
++++ b/antt/crates/antt-elab/src/atomic_write.rs
+@@ -45,7 +45,7 @@ pub(crate) fn write_temporary_beside(
+     let mut tried = 0;
+     loop {
+         let mut tmp = path.as_os_str().to_os_string();
+-        tmp.push(format!(".tmp.{}.{number:x}", std::process::id()));
++        tmp.push(format!(".tmp.{}.{number:x}", antt_terms::process_id()));
+         let tmp = std::path::PathBuf::from(tmp);
+         tried += 1;
+         let made = std::fs::OpenOptions::new()
+diff --git a/antt/crates/antt-elab/src/interface.rs b/antt/crates/antt-elab/src/interface.rs
+index 9c4bfee0f..7791379ac 100644
+--- a/antt/crates/antt-elab/src/interface.rs
++++ b/antt/crates/antt-elab/src/interface.rs
+@@ -17,6 +17,9 @@ pub use antt_formats::archive::listed;
+ use antt_formats::archive::{AGAIN, places, summed};
+ use std::collections::{BTreeMap, BTreeSet};
+ use std::io::Read as _;
++#[cfg(not(unix))]
++use crate::positional::FileExt as _;
++#[cfg(unix)]
+ use std::os::unix::fs::FileExt as _;
+ use std::path::{Path, PathBuf};
+ use std::sync::{Arc, Mutex};
+diff --git a/antt/crates/antt-elab/src/lib.rs b/antt/crates/antt-elab/src/lib.rs
+index d072e5d9d..94db426be 100644
+--- a/antt/crates/antt-elab/src/lib.rs
++++ b/antt/crates/antt-elab/src/lib.rs
+@@ -37,6 +37,8 @@
+ )]
+ 
+ mod appended;
++#[cfg(not(unix))]
++mod positional;
+ pub mod artifact;
+ pub mod ast;
+ mod atomic_write;
+diff --git a/antt/crates/antt-elab/src/message.rs b/antt/crates/antt-elab/src/message.rs
+index cfe70ee23..d01dd17fc 100644
+--- a/antt/crates/antt-elab/src/message.rs
++++ b/antt/crates/antt-elab/src/message.rs
+@@ -1102,6 +1102,7 @@ pub struct MayDo {
+ }
+ 
+ // Parts are built in stack frames before they go into a list. A variant that needs more than a string is boxed.
++#[cfg(target_pointer_width = "64")]
+ const _: () = assert!(size_of::<Part>() <= 4 * size_of::<usize>());
+ // (what a message holds beside what was found lies behind one pointer)
+ const _: () = assert!(size_of::<Message>() <= 4 * size_of::<usize>());
+diff --git a/antt/crates/antt-elab/src/positional.rs b/antt/crates/antt-elab/src/positional.rs
+new file mode 100644
+index 000000000..6acb05562
+--- /dev/null
++++ b/antt/crates/antt-elab/src/positional.rs
+@@ -0,0 +1,24 @@
++// SPDX-License-Identifier: Apache-2.0
++// Not part of upstream AnTT: added for the WebAssembly port.
++
++//! Reads at a position in a file, for a target that lacks `std::os::unix::fs::FileExt`.
++//! Unix's call leaves the file's cursor alone. This one moves it and puts it back, which is right
++//! only where one thread reads the file. That holds on WebAssembly, where antt runs on one thread.
++
++use std::fs::File;
++use std::io::{Read as _, Seek as _, SeekFrom};
++
++pub(crate) trait FileExt {
++    fn read_exact_at(&self, to: &mut [u8], at: u64) -> std::io::Result<()>;
++}
++
++impl FileExt for File {
++    fn read_exact_at(&self, to: &mut [u8], at: u64) -> std::io::Result<()> {
++        let mut file = self;
++        let before = file.stream_position()?;
++        file.seek(SeekFrom::Start(at))?;
++        let read = file.read_exact(to);
++        file.seek(SeekFrom::Start(before))?;
++        read
++    }
++}
+diff --git a/antt/crates/antt-elab/src/records.rs b/antt/crates/antt-elab/src/records.rs
+index 70d179a34..b0ecd5e84 100644
+--- a/antt/crates/antt-elab/src/records.rs
++++ b/antt/crates/antt-elab/src/records.rs
+@@ -1051,7 +1051,7 @@ mod tests {
+     fn tmp(name: &str) -> std::path::PathBuf {
+         std::env::temp_dir().join(format!(
+             "antt-records-{}-{name}.decls.oantt",
+-            std::process::id()
++            antt_terms::process_id()
+         ))
+     }
+ 
+diff --git a/antt/crates/antt-elab/src/session/below.rs b/antt/crates/antt-elab/src/session/below.rs
+index 9163ab309..dd88f15f9 100644
+--- a/antt/crates/antt-elab/src/session/below.rs
++++ b/antt/crates/antt-elab/src/session/below.rs
+@@ -367,8 +367,14 @@ impl Lower {
+     /// Whether each of `folders` is still the one at its path. A step replaces its folder by a rename ([`put_the_parts`]), and a new folder cannot take the inode of one that is held open, so
+     /// one that was replaced and made again is seen. `unheld`: the answer for one that could not be held open.
+     pub(crate) fn folders_have_stayed(&self, unheld: bool) -> bool {
+-        use std::os::unix::fs::MetadataExt as _;
+-        let number = |it: std::fs::Metadata| (it.dev(), it.ino());
++        #[cfg(unix)]
++        let number = |it: std::fs::Metadata| {
++            use std::os::unix::fs::MetadataExt as _;
++            (it.dev(), it.ino())
++        };
++        // Without inode numbers, a folder is told from its successor by when it was made and changed.
++        #[cfg(not(unix))]
++        let number = |it: std::fs::Metadata| (it.created().ok(), it.modified().ok());
+         (self.all.iter().zip(&*self.folders)).all(|(b, folder)| {
+             let now = || std::fs::metadata(b.dir.join(CARRIED)).ok().map(number);
+             let stayed =
+@@ -731,7 +737,7 @@ pub(crate) const CARRIED: &str = "carried";
+ fn beside_the_parts(dir: &std::path::Path, which: &str) -> std::path::PathBuf {
+     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+     let now = now.map_or(0, |since| since.as_nanos());
+-    dir.join(format!("{CARRIED}.{which}.{}.{now:x}", std::process::id()))
++    dir.join(format!("{CARRIED}.{which}.{}.{now:x}", antt_terms::process_id()))
+ }
+ 
+ /// Takes the folder of parts out of `dir` by one rename, so that its sum never lies over only some of its files.
+diff --git a/antt/crates/antt-meter/src/lib.rs b/antt/crates/antt-meter/src/lib.rs
+index b7b46467b..d772c77c8 100644
+--- a/antt/crates/antt-meter/src/lib.rs
++++ b/antt/crates/antt-meter/src/lib.rs
+@@ -24,7 +24,9 @@ use std::path::Path;
+ use std::sync::atomic::AtomicU32;
+ use std::sync::atomic::{AtomicBool, Ordering};
+ use std::sync::{Arc, Mutex, PoisonError};
+-use std::thread::{Builder, JoinHandle, Thread};
++#[cfg(not(target_family = "wasm"))]
++use std::thread::JoinHandle;
++use std::thread::{Builder, Thread};
+ use std::time::{Duration, Instant};
+ 
+ /// The least that a watcher rests between two looks. What the process comes to hold past its limit
+@@ -149,10 +151,23 @@ struct Group {
+ }
+ 
+ /// Reads `file` from its start into `text`, and says how many bytes came.
++#[cfg(unix)]
+ fn said(file: &File, text: &mut [u8]) -> Option<usize> {
+     std::os::unix::fs::FileExt::read_at(file, text, 0).ok()
+ }
+ 
++/// The same without Unix's positional read: the cursor is moved to the start and put back. (Off
++/// Unix there are no control groups, so the files that this is for never open.)
++#[cfg(not(unix))]
++fn said(mut file: &File, text: &mut [u8]) -> Option<usize> {
++    use std::io::{Read, Seek, SeekFrom};
++    let before = file.stream_position().ok()?;
++    file.seek(SeekFrom::Start(0)).ok()?;
++    let read = file.read(text).ok();
++    file.seek(SeekFrom::Start(before)).ok()?;
++    read
++}
++
+ fn number(file: &File) -> Option<u64> {
+     let mut text = [0u8; 64];
+     let n = said(file, &mut text)?;
+@@ -277,6 +292,21 @@ impl Drop for Wake {
+ /// is to end the process. (If `over` returns, the work is waited for and nothing more is looked at.)
+ ///
+ /// Until then this thread allocates nothing and takes no lock, so a host's work may `fork`.
++#[cfg(target_family = "wasm")]
++pub fn run<T: Send + 'static>(
++    _thread: Builder,
++    _limit: u64,
++    _over: impl FnOnce(u64),
++    work: impl FnOnce(Hold) -> T + Send + 'static,
++) -> std::io::Result<std::thread::Result<T>> {
++    // This build of WebAssembly has one thread. The work runs on it, and nothing watches what the
++    // module holds: its memory cannot pass what the host gives it.
++    let work = std::panic::AssertUnwindSafe(|| work(Hold::default()));
++    Ok(std::panic::catch_unwind(work))
++}
++
++/// [`run`] where there are threads.
++#[cfg(not(target_family = "wasm"))]
+ pub fn run<T: Send + 'static>(
+     thread: Builder,
+     limit: u64,
+diff --git a/antt/crates/antt-process-sys/Cargo.toml b/antt/crates/antt-process-sys/Cargo.toml
+index 52bd23b8f..55a8f7648 100644
+--- a/antt/crates/antt-process-sys/Cargo.toml
++++ b/antt/crates/antt-process-sys/Cargo.toml
+@@ -13,3 +13,7 @@ libc.workspace = true
+ 
+ [lints]
+ workspace = true
++
++# The calls of libc that WebAssembly lacks.
++[target.'cfg(target_family = "wasm")'.dependencies]
++antt-wasm-sys = { path = "../antt-wasm-sys" }
+diff --git a/antt/crates/antt-process-sys/src/lib.rs b/antt/crates/antt-process-sys/src/lib.rs
+index b8a2bfef0..ab1ada4be 100644
+--- a/antt/crates/antt-process-sys/src/lib.rs
++++ b/antt/crates/antt-process-sys/src/lib.rs
+@@ -7,6 +7,9 @@
+ #![allow(unsafe_code)]
+ #![deny(unsafe_op_in_unsafe_fn, clippy::undocumented_unsafe_blocks)]
+ 
++#[cfg(target_family = "wasm")]
++use antt_wasm_sys as libc;
++
+ /// End this process NOW with `code`: no destructors, no atexit handlers, no flushing beyond what
+ /// the caller did. For a thread that must end the whole process (the watcher of what the process holds).
+ pub fn exit_now(code: u8) -> ! {
+diff --git a/antt/crates/antt-terms/src/lib.rs b/antt/crates/antt-terms/src/lib.rs
+index e3af5c247..408478251 100644
+--- a/antt/crates/antt-terms/src/lib.rs
++++ b/antt/crates/antt-terms/src/lib.rs
+@@ -99,9 +99,30 @@ const _: () = {
+ /// Whether this crate was compiled with debug assertions. Only tests read it.
+ pub const DEBUG_ASSERTIONS: bool = cfg!(debug_assertions);
+ 
++/// This process's number, which antt puts in the names of its temporary files so that two runs do
++/// not share one. WebAssembly has no processes, and a module runs alone in the files that its host
++/// gives it, so there any fixed number does.
++pub fn process_id() -> u32 {
++    #[cfg(target_family = "wasm")]
++    {
++        1
++    }
++    #[cfg(not(target_family = "wasm"))]
++    {
++        std::process::id()
++    }
++}
++
+ /// The stack the kernel expects: 1 GiB reserved (committed lazily by the OS).
++#[cfg(not(target_family = "wasm"))]
+ pub const STACK_BYTES: usize = 1 << 30;
+ 
++/// On WebAssembly the kernel runs on the module's one stack, whose size the linker sets
++/// (`-z stack-size`, 64 MiB). The kernel starts some calls down that stack, not at its top, so
++/// its budget is the linker's figure less 4 MiB for the frames above it.
++#[cfg(target_family = "wasm")]
++pub const STACK_BYTES: usize = 60 << 20;
++
+ /// Run `f` on a fresh thread with [`STACK_BYTES`] of stack and return its result. The depth of
+ /// recursion follows the depth of the terms given, and Rust cannot grow the main thread's stack,
+ /// so callers create their `Globals` and do all kernel work inside this.
+@@ -122,11 +143,19 @@ pub fn with_large_stack<T: Send + 'static>(f: impl FnOnce(StackBudget) -> T + Se
+ pub fn try_with_large_stack<T: Send + 'static>(
+     f: impl FnOnce(StackBudget) -> T + Send + 'static,
+ ) -> std::io::Result<T> {
+-    let thread = std::thread::Builder::new()
+-        .name("antt-terms".into())
+-        .stack_size(STACK_BYTES)
+-        .spawn(move || f(StackBudget::at_thread_entry(STACK_BYTES)))?;
+-    Ok(thread
+-        .join()
+-        .unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
++    // With one thread, the work runs here, on the stack that the linker sized.
++    #[cfg(target_family = "wasm")]
++    {
++        Ok(f(StackBudget::at_thread_entry(STACK_BYTES)))
++    }
++    #[cfg(not(target_family = "wasm"))]
++    {
++        let thread = std::thread::Builder::new()
++            .name("antt-terms".into())
++            .stack_size(STACK_BYTES)
++            .spawn(move || f(StackBudget::at_thread_entry(STACK_BYTES)))?;
++        Ok(thread
++            .join()
++            .unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
++    }
+ }
+diff --git a/antt/crates/antt-values/Cargo.toml b/antt/crates/antt-values/Cargo.toml
+index 4a67a4df0..863bdd3e6 100644
+--- a/antt/crates/antt-values/Cargo.toml
++++ b/antt/crates/antt-values/Cargo.toml
+@@ -27,3 +27,7 @@ path = "tests/places.rs"
+ 
+ [lints]
+ workspace = true
++
++# The calls of libc that WebAssembly lacks.
++[target.'cfg(target_family = "wasm")'.dependencies]
++antt-wasm-sys = { path = "../antt-wasm-sys" }
+diff --git a/antt/crates/antt-values/src/raw.rs b/antt/crates/antt-values/src/raw.rs
+index 8074822c6..3c5cc7095 100644
+--- a/antt/crates/antt-values/src/raw.rs
++++ b/antt/crates/antt-values/src/raw.rs
+@@ -4,6 +4,9 @@
+ //! The one file with `unsafe`: memory that is mapped and committed as it is needed, a machine kept with what it borrows, and a
+ //! borrow that is lent to it for a call.
+ 
++#[cfg(target_family = "wasm")]
++use antt_wasm_sys as libc;
++
+ use crate::globals::Globals;
+ use crate::limit::{Limit, limit, stack_address};
+ use crate::machine::{Machine, Memory};
+diff --git a/antt/crates/antt-wasm-sys/Cargo.toml b/antt/crates/antt-wasm-sys/Cargo.toml
+new file mode 100644
+index 000000000..a2a15ef32
+--- /dev/null
++++ b/antt/crates/antt-wasm-sys/Cargo.toml
+@@ -0,0 +1,9 @@
++[package]
++name = "antt-wasm-sys"
++version = "0.0.0"
++edition.workspace = true
++publish.workspace = true
++description = "The parts of libc that AnTT calls and that WebAssembly lacks"
++
++[dependencies]
++libc.workspace = true
+diff --git a/antt/crates/antt-wasm-sys/src/lib.rs b/antt/crates/antt-wasm-sys/src/lib.rs
+new file mode 100644
+index 000000000..508d721e6
+--- /dev/null
++++ b/antt/crates/antt-wasm-sys/src/lib.rs
+@@ -0,0 +1,148 @@
++// SPDX-License-Identifier: Apache-2.0
++// Not part of upstream AnTT: added for the WebAssembly port.
++
++//! The parts of libc that AnTT calls and that WebAssembly lacks: anonymous memory mappings, the
++//! address-space limit and signals. A crate that needs them writes
++//! `#[cfg(target_family = "wasm")] use antt_wasm_sys as libc;` and keeps its calls as they are.
++//!
++//! A WebAssembly module has one linear memory, which only grows. So a mapping here is a fresh run of
++//! pages at the end of that memory. They read as zero and cost no real memory until they are
++//! written, which is what AnTT expects of a reservation. Nothing is ever given back to the host.
++
++#![cfg(target_family = "wasm")]
++#![allow(non_camel_case_types, clippy::missing_safety_doc)]
++
++pub use libc::*;
++
++pub const PROT_NONE: c_int = 0;
++pub const PROT_READ: c_int = 1;
++pub const PROT_WRITE: c_int = 2;
++
++pub const MAP_PRIVATE: c_int = 0x02;
++pub const MAP_ANON: c_int = 0x20;
++pub const MAP_ANONYMOUS: c_int = MAP_ANON;
++pub const MAP_NORESERVE: c_int = 0x4000;
++pub const MAP_FAILED: *mut c_void = !0 as *mut c_void;
++
++pub const MADV_FREE: c_int = 8;
++
++pub type rlim_t = u64;
++pub const RLIM_INFINITY: rlim_t = !0;
++pub const RLIMIT_DATA: c_int = 2;
++pub const RLIMIT_AS: c_int = 9;
++
++#[repr(C)]
++#[derive(Clone, Copy, Debug)]
++pub struct rlimit {
++    pub rlim_cur: rlim_t,
++    pub rlim_max: rlim_t,
++}
++
++pub type sighandler_t = usize;
++pub const SIG_DFL: sighandler_t = 0;
++pub const SIG_ERR: sighandler_t = !0;
++pub const SIGABRT: c_int = 6;
++
++/// The size of a page of linear memory.
++const PAGE: usize = 1 << 16;
++
++/// What the mappings are sized for when the host names nothing else, in bytes. A 32-bit linear
++/// memory holds four times this, but hosts written in JavaScript read an address above 2 GiB as
++/// a negative number, and many devices refuse much more than this.
++const MEMORY: u64 = 1 << 30;
++
++/// The memory that AnTT is to size its reservations for: `ANTT_WASM_MEMORY` (in MiB, at least 384,
++/// below which no session opens) if the host sets it, and [`MEMORY`] otherwise. It is a figure to
++/// plan with, not a cap: a mapping past it still succeeds while the linear memory can grow. (The
++/// cap is the linker's: rattle-lite builds the module with a maximum of 2 GiB.)
++fn planned() -> u64 {
++    static PLANNED: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
++    *PLANNED.get_or_init(|| {
++        let asked = std::env::var("ANTT_WASM_MEMORY").ok().and_then(|it| it.parse::<u64>().ok());
++        asked.map_or(MEMORY, |mib| mib.clamp(384, 4096) << 20)
++    })
++}
++
++/// How many bytes the linear memory has now, which is also the address at which it grows.
++fn end() -> u64 {
++    core::arch::wasm32::memory_size(0) as u64 * PAGE as u64
++}
++
++/// Says why a call was refused, where libc's own function would: in `errno`.
++fn refused(why: c_int) {
++    // SAFETY: wasi-libc's `errno` is always there to write, and this target has one thread.
++    unsafe { *__errno_location() = why };
++}
++
++/// An anonymous private mapping of `len` bytes, as fresh pages at the end of the linear memory.
++/// The protection and the flags are not used: the pages are always readable and writable. A
++/// mapping asked for at an address is made there or refused, never made elsewhere: it is made
++/// when the address is the end of the memory, which is how a mapping that lies last grows in place.
++pub unsafe fn mmap(addr: *mut c_void, len: size_t, _prot: c_int, _flags: c_int, fd: c_int, _offset: off_t) -> *mut c_void {
++    if fd != -1 || len == 0 {
++        refused(EINVAL);
++        return MAP_FAILED;
++    }
++    if !addr.is_null() && addr.addr() as u64 != end() {
++        refused(ENOMEM);
++        return MAP_FAILED;
++    }
++    let before = core::arch::wasm32::memory_grow(0, len.div_ceil(PAGE));
++    if before == usize::MAX {
++        refused(ENOMEM);
++        return MAP_FAILED;
++    }
++    // (in range: the memory grew, so it began below 4 GiB)
++    (before * PAGE) as *mut c_void
++}
++
++/// The pages stay part of the linear memory, which cannot shrink. They are not handed out again,
++/// because a later mapping has to read as zero.
++pub unsafe fn munmap(_addr: *mut c_void, _len: size_t) -> c_int {
++    0
++}
++
++/// Every page of the linear memory is readable and writable, so there is nothing to change.
++pub unsafe fn mprotect(_addr: *mut c_void, _len: size_t, _prot: c_int) -> c_int {
++    0
++}
++
++/// Advice may be ignored. The pages keep what they hold, as `MADV_FREE` allows.
++pub unsafe fn madvise(_addr: *mut c_void, _len: size_t, _advice: c_int) -> c_int {
++    0
++}
++
++/// The limit that both resources report: what is left of the memory planned for ([`planned`]),
++/// and never less than a sixteenth of it. AnTT sizes its reservations to fit a part of it.
++pub unsafe fn getrlimit(_resource: c_int, limit: *mut rlimit) -> c_int {
++    let left = planned().saturating_sub(end()).max(planned() / 16);
++    // SAFETY: the caller passes a struct to write to, as for libc's function.
++    unsafe { *limit = rlimit { rlim_cur: left, rlim_max: left } };
++    0
++}
++
++/// There are no signals: nothing is installed, and the handler that was there is the default one.
++pub unsafe fn signal(_signal: c_int, _handler: sighandler_t) -> sighandler_t {
++    SIG_DFL
++}
++
++/// With no signals to deliver, raising one ends the module as an abort does.
++pub unsafe fn raise(_signal: c_int) -> c_int {
++    std::process::abort()
++}
++
++/// There are no other processes.
++pub unsafe fn kill(_pid: pid_t, _signal: c_int) -> c_int {
++    refused(ESRCH);
++    -1
++}
++
++/// There are no process groups, so no terminal has one in front.
++pub unsafe fn tcgetpgrp(_fd: c_int) -> pid_t {
++    refused(ENOTTY);
++    -1
++}
++
++pub unsafe fn getpgrp() -> pid_t {
++    0
++}
+diff --git a/antt/crates/antt-web/Cargo.toml b/antt/crates/antt-web/Cargo.toml
+new file mode 100644
+index 000000000..714ea0429
+--- /dev/null
++++ b/antt/crates/antt-web/Cargo.toml
+@@ -0,0 +1,13 @@
++[package]
++name = "antt-web"
++version = "0.0.0"
++edition.workspace = true
++publish.workspace = true
++description = "The antt command for WebAssembly, with the system's allocator"
++
++[[bin]]
++name = "antt"
++path = "src/main.rs"
++
++[dependencies]
++antt-cli = { path = "../antt-cli" }
+diff --git a/antt/crates/antt-web/src/main.rs b/antt/crates/antt-web/src/main.rs
+new file mode 100644
+index 000000000..b24260457
+--- /dev/null
++++ b/antt/crates/antt-web/src/main.rs
+@@ -0,0 +1,11 @@
++// SPDX-License-Identifier: Apache-2.0
++// Not part of upstream AnTT: added for the WebAssembly port.
++
++//! The `antt` command, as `crates/antt` builds it, without mimalloc: a WebAssembly module takes
++//! its memory from the host through the standard allocator.
++
++#![forbid(unsafe_code)]
++
++fn main() -> std::process::ExitCode {
++    antt_cli::run(None)
++}
+diff --git a/antt/kernels/judge/Cargo.toml b/antt/kernels/judge/Cargo.toml
+index 230de13e3..548c85067 100644
+--- a/antt/kernels/judge/Cargo.toml
++++ b/antt/kernels/judge/Cargo.toml
+@@ -36,3 +36,7 @@ path = "tests/sessions.rs"
+ 
+ [lints]
+ workspace = true
++
++# The calls of libc that WebAssembly lacks.
++[target.'cfg(target_family = "wasm")'.dependencies]
++antt-wasm-sys = { path = "../../crates/antt-wasm-sys" }
+diff --git a/antt/kernels/judge/src/raw.rs b/antt/kernels/judge/src/raw.rs
+index 82ede8ca0..ae856253a 100644
+--- a/antt/kernels/judge/src/raw.rs
++++ b/antt/kernels/judge/src/raw.rs
+@@ -3,6 +3,9 @@
+ 
+ //! The file with the `unsafe` code, four calls of which term.rs answers for: memory that is reserved whole and committed as it is touched.
+ 
++#[cfg(target_family = "wasm")]
++use antt_wasm_sys as libc;
++
+ use crate::globals::Globals;
+ use crate::limit::{Limit, Meter, limit, stack_address};
+ use crate::machine::{Machine, Memory};
