@@ -1,5 +1,6 @@
 // The proof editor: a plain textarea takes the typing, and the same text is drawn in colour
-// beneath it, line for line. The textarea's own letters are transparent.
+// over it, line for line. The textarea's own letters are transparent, and the drawing lets every
+// click through to it.
 
 import { paint } from "./highlight.js";
 
@@ -24,8 +25,8 @@ export function createEditor(root, onEdit) {
   function draw() {
     const lines = paint(input.value);
     const faulty = (k) => (marked.has(k + 1) ? " bad" : "");
-    // An empty line still needs a height, which a zero-width space gives it.
-    // (the wrapper is as wide as the longest line, so that a marked line is marked across all of it)
+    // An empty line still needs a height, which a zero-width space gives it. The wrapper is as
+    // wide as the longest line, so that a marked line is marked across all of it.
     const rows = lines.map((html, k) => `<div class="l${faulty(k)}">${html || "\u200b"}</div>`).join("");
     painted.innerHTML = `<div class="lines">${rows}</div>`;
     gutter.innerHTML = lines.map((_, k) => `<span class="${faulty(k)}">${k + 1}</span>`).join("\n");

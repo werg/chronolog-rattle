@@ -215,9 +215,10 @@ The script knows the 12 by name and fails if that list changes.
 - **Long proofs.** With 32-bit addresses AnTT has far less room than natively, so a large proof
   meets a resource limit sooner. antt then says that it could not tell (exit status 3), and the page
   shows "Could not tell", not a verdict.
-- **Memory.** A check takes 1 to 1.5 GiB of address space on upstream's fixtures, and can take up to
-  the cap of 2 GiB. Phones and 32-bit browsers may refuse it; the page has not been tried on a
-  phone. With a smaller plan some checks stop at a limit sooner, so the page keeps 1 GiB.
+- **Memory.** A check takes about 1 to 1.5 GiB of address space on upstream's fixtures, and can
+  take up to the cap of 2 GiB. Phones and 32-bit browsers may refuse it; the page has not been
+  tried on a phone. With a smaller plan some checks stop at a limit sooner, so the page keeps
+  1 GiB.
 - **One thread.** Large projects, such as upstream's Mathlib translation, are out of reach in
   practice and have not been tried.
 - **One command.** The page offers `antt check` on one file. Other subcommands have not been tried

@@ -2,7 +2,7 @@
 // base64url after "#p=". A browser does not send the fragment of an address to the server, so
 // this site never sees a shared proof. Whoever carries the link can read it.
 
-const LONGEST_LINK = 6000; // characters, which every browser and most chat tools still carry
+const LONGEST_LINK = 6000; // characters: well under what a browser takes in an address
 const LONGEST_PROOF = 1 << 20; // bytes: a link cannot make the page unpack more than this
 
 async function through(transform, bytes, most = Infinity) {
