@@ -75,7 +75,7 @@ spaces. The build has been run with Node 26 on macOS (arm64) only.
 ```sh
 git clone https://github.com/yacinealloul/rattle-lite
 cd rattle-lite
-./scripts/build.sh     # about 4 minutes on an M3 Pro
+./scripts/build.sh     # about 5 minutes on an M3 Pro
 python3 -m http.server 8377 --bind 127.0.0.1 --directory site
 ```
 
@@ -88,7 +88,11 @@ assembles `site/`: the page, the module, the proof sources it reads and the lice
 
 The build writes the module's SHA-256 to `site/antt.wasm.sha256`, and
 [verify.html](https://yacinealloul.github.io/rattle-lite/verify.html) shows the SHA-256 of the
-module that the site serves.
+module that the site serves. A fresh clone of this repository, built in another folder of the same
+Mac, gave the module that the site serves, byte for byte
+(`b7cf9776129e8c70c86e47fd76fffc9f6c76ffc69addf5ec87ce2a978e5712f8`), and the same page files.
+A build on another system is not expected to match: upstream stamps the build with the
+compiler's host, among other things.
 
 ```sh
 ./scripts/verify.sh        # about 20 minutes: native build, both comparisons, reference answers

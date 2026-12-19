@@ -1,6 +1,7 @@
-# An experiment, apart from the page: upstream's stage 0 compiles a small Rattle program that uses
-# only `core`, with nothing but a native antt, Bash and the GNU tools, and the program is run.
-# It records what each run of antt costs. Started by hand from the Actions tab.
+# An experiment, apart from the page: upstream's stage 0 compiles a small Rattle program with
+# nothing but a native antt, Bash and the GNU tools, and the program is run. It records what each
+# run of antt costs. Two programs: one that uses upstream's `core`, and one that uses no library,
+# over a `core` with nothing in it. Started by hand from the Actions tab.
 name: rattle-stage0
 
 on:
@@ -19,6 +20,7 @@ jobs:
         # Stage 0 first checks the proof of its backend. "skipped" removes that one check, to see
         # what the rest costs if the proof does not fit on this machine.
         proof: [checked, skipped]
+        program: [gcd, twenty-one]
     env:
       SOURCE: ${{ github.workspace }}/rattle
       TIMES: ${{ github.workspace }}/out/times.tsv
@@ -44,7 +46,9 @@ jobs:
         run: |
           command -v /usr/bin/time > /dev/null || sudo apt-get install -y time
           mkdir -p out
-          printf 'core %s\napp %s\n' "$SOURCE/rattle/library/core/src/lib.rt" "$PWD/experiments/stage0/main.rt" > out/crates
+          core=$SOURCE/rattle/library/core/src/lib.rt
+          [ "${{ matrix.program }}" = gcd ] || core=$PWD/experiments/stage0/empty-core/lib.rt
+          printf 'core %s\napp %s\n' "$core" "$PWD/experiments/stage0/${{ matrix.program }}/main.rt" > out/crates
           export ANTT_REAL=$SOURCE/antt/target/release/antt ANTT=$PWD/experiments/stage0/timed-antt.sh WORK=$PWD/work
           time "$SOURCE/rattle/reference/stage0/stage0.sh" --unproved out/crates out/app
       - name: Run it
@@ -63,5 +67,8 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: stage0-${{ matrix.proof }}
-          path: out
+          name: stage0-${{ matrix.program }}-${{ matrix.proof }}
+          path: |
+            out
+            work/src
+            work/*.log

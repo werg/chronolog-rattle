@@ -1,0 +1,5 @@
+// The smallest program: it returns 21 as its exit status and uses no library.
+
+fn main() -> u8 {
+    21
+}
