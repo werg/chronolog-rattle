@@ -465,7 +465,7 @@ index 000000000..a2a15ef32
 +libc.workspace = true
 diff --git a/antt/crates/antt-wasm-sys/src/lib.rs b/antt/crates/antt-wasm-sys/src/lib.rs
 new file mode 100644
-index 000000000..508d721e6
+index 000000000..68a44c6af
 --- /dev/null
 +++ b/antt/crates/antt-wasm-sys/src/lib.rs
 @@ -0,0 +1,148 @@
@@ -525,7 +525,7 @@ index 000000000..508d721e6
 +/// The memory that AnTT is to size its reservations for: `ANTT_WASM_MEMORY` (in MiB, at least 384,
 +/// below which no session opens) if the host sets it, and [`MEMORY`] otherwise. It is a figure to
 +/// plan with, not a cap: a mapping past it still succeeds while the linear memory can grow. (The
-+/// cap is the linker's: rattle-lite builds the module with a maximum of 2 GiB.)
++/// cap is the linker's: the build gives the module a maximum of 2 GiB.)
 +fn planned() -> u64 {
 +    static PLANNED: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
 +    *PLANNED.get_or_init(|| {

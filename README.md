@@ -1,14 +1,14 @@
-# rattle lite
+# rattle-tab
 
 Rattle's proof checker, in your browser.
 
-**Try it: https://yacinealloul.github.io/rattle-lite/**
+**Try it: https://yacinealloul.github.io/rattle-tab/**
 
 ![The page after a 4 was changed into a 5: AnTT rejects the proof and says why](docs/rejected.jpg)
 
 [Rattle](https://github.com/anthropics/rattle) is Anthropic's Rust-like, dependently typed language
 for programs that are verified end to end, released as a research preview. Its contracts and proofs
-are written in AnTT, a proof assistant written in Rust that ships in the same repository. rattle lite
+are written in AnTT, a proof assistant written in Rust that ships in the same repository. rattle-tab
 is AnTT compiled to WebAssembly, behind a page with an editor: you paste a proof, and AnTT accepts
 or rejects it on your machine. The page is a set of static files. No server takes part.
 
@@ -25,9 +25,8 @@ This is an unofficial port. It is not affiliated with Anthropic.
 - Upstream has two kernels. `antt check` trusts the fast one, and so does this page. The slow one,
   which upstream verified with Aeneas, is what `antt-core` rechecks with; that recheck is not part
   of the page.
-- It is "lite" because it carries one part of Rattle and leaves the rest out. It does not compile
-  Rattle programs: the Rattle compiler, its program logic and the x86 model are not part of the
-  page.
+- It carries one part of Rattle and leaves the rest out. It does not compile Rattle programs: the
+  Rattle compiler, its program logic and the x86 model are not part of the page.
 - It is not audited. Upstream says of itself that it is a research preview and "not security
   audited". A port adds its own risk: read [What the port changes](#what-the-port-changes) before you
   rely on a verdict from it.
@@ -62,7 +61,7 @@ The native side is a build for arm64 macOS, on an Apple M3 Pro. The browser runs
 same machine. Other browsers and other systems have not been tested.
 
 To repeat the browser test, open
-[verify.html](https://yacinealloul.github.io/rattle-lite/verify.html) and press "Run the
+[verify.html](https://yacinealloul.github.io/rattle-tab/verify.html) and press "Run the
 comparison". It checks every file on your machine against the recorded native answers. With the
 surface fixtures included, the whole run took 41 seconds on that M3 Pro, four checks at a time. To
 make your own native answers, run `scripts/verify.sh`.
@@ -73,8 +72,8 @@ You need git, [rustup](https://rustup.rs), Node, bash and about 4 GB of disk, in
 spaces. The build has been run with Node 26 on macOS (arm64) only.
 
 ```sh
-git clone https://github.com/yacinealloul/rattle-lite
-cd rattle-lite
+git clone https://github.com/yacinealloul/rattle-tab
+cd rattle-tab
 ./scripts/build.sh     # about 5 minutes on an M3 Pro
 python3 -m http.server 8377 --bind 127.0.0.1 --directory site
 ```
@@ -87,12 +86,13 @@ patch, installs the Rust toolchain that upstream pins, builds `antt` for `wasm32
 assembles `site/`: the page, the module, the proof sources it reads and the license notices.
 
 The build writes the module's SHA-256 to `site/antt.wasm.sha256`, and
-[verify.html](https://yacinealloul.github.io/rattle-lite/verify.html) shows the SHA-256 of the
-module that the site serves. A fresh clone of this repository, built in another folder of the same
-Mac, gave the module that the site serves, byte for byte
-(`b7cf9776129e8c70c86e47fd76fffc9f6c76ffc69addf5ec87ce2a978e5712f8`), and the same page files.
-A build on another system is not expected to match: upstream stamps the build with the
-compiler's host, among other things.
+[verify.html](https://yacinealloul.github.io/rattle-tab/verify.html) shows the SHA-256 of the
+module that the site serves:
+`c5625f0f9fa450c1910dc11796171b05f846fbec2e23ddf738ab0dbcf53d3f12`. The build does not depend on
+the folder it runs in: at an earlier commit, a fresh clone built in another folder of the same Mac
+gave the module that the site then served, byte for byte, and the same page files. A build on
+another system is not expected to match: upstream stamps the build with the compiler's host, among
+other things.
 
 ```sh
 ./scripts/verify.sh        # about 20 minutes: native build, both comparisons, reference answers
@@ -232,6 +232,52 @@ The script knows the 12 by name and fails if that list changes.
   nothing.
 - **Not maintained upstream.** Rattle is a research preview pinned here at one commit.
 
+## An experiment: a Rattle program compiled with AnTT alone
+
+The page checks proofs. It does not compile Rattle, and nothing in this section is part of the
+page. It records how far the rest was taken on 19 December 2026, in measurements.
+
+Upstream bootstraps its compiler from AnTT. Its script `rattle/reference/stage0/stage0.sh` takes
+Rattle source to an x86-64 Linux executable with nothing but AnTT, Bash and the GNU tools: the
+front end and the backend are AnTT terms, and every step is one run of `antt`.
+[`rattle-stage0.yml`](.github/workflows/rattle-stage0.yml) runs that script as it is on a GitHub
+Linux runner (4 cores, 16 GB), for the two programs in [`experiments/stage0`](experiments/stage0),
+and then runs what it built:
+
+| Program | Library | Runs of `antt` | Time | Largest run | Executable | Exit status |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| `gcd`, Euclid's algorithm in ten lines | upstream's `core` | 721 | 13 min 11 s | 4.05 GiB | 106,496 bytes | 21, as it should be |
+| `twenty-one`, a `main` that returns 21 | a `core` with nothing in it | 33 | 1 min 56 s | 1.22 GiB | 28,672 bytes | 21, as it should be |
+
+What that says about doing it in a tab:
+
+- **With upstream's `core`, not in this build.** One run takes 4.05 GiB, and resolving the names
+  of the ten-line program itself takes 3.4 GiB, because it loads all of `core`'s. A 32-bit
+  WebAssembly memory ends at 4 GiB, and this build's at 2.
+- **Without a library, most of it runs, and not all of it.** No run for `twenty-one` takes more than
+  1.3 GiB natively. The module that the page serves still cannot make them: it never gives memory
+  back within a run, and loading Rattle's front end, 385 modules of AnTT, uses it up (7,211 of its
+  7,289 declarations are admitted before it does). With an experimental change that reuses freed
+  memory ([`memory-reuse.diff`](experiments/stage0/memory-reuse.diff), which is not in the patch
+  and not on the page), the module loads the whole front end. Under Node 26 it was then given the
+  32 runs of that compile, with the proof check skipped: 22 gave the native output byte for byte
+  and 3 checks passed. Of the other 7, 5 ran out of memory (the module's limit is 2 GiB), the check
+  of the compiled program nested deeper than the engine's call stack, and one has no native output
+  kept to compare with. So a tab does not compile even this program today.
+- **What is missing for a tab:** the seven runs above, which means memory and stack that this
+  32-bit build does not have; the memory change itself, checked as the rest of the port is; the
+  script's own work between the runs (Bash and awk), written again for the page; and a way to run
+  the result, which is an x86-64 Linux executable. A tab cannot run one without an emulator.
+- **On a Mac.** With bash, gawk, sed, findutils, grep and diffutils built from GNU's sources, and
+  Homebrew's coreutils, upstream's script, with its proof check skipped, built `twenty-one` on an
+  arm64 Mac in 2 min 22 s. The
+  executable is the one from the Linux runner, byte for byte
+  (SHA-256 `4658efcc4496e3ff6872c3230ad7e811faf738ff0c8f285a91c918ffd993e71c`). macOS cannot
+  run it.
+
+Stage 0 proves nothing about the program: it has to be called with `--unproved`, and upstream's
+README for it lists what it does not check.
+
 ## Layout
 
 ```
@@ -241,7 +287,8 @@ examples/play/              the proof the page opens on
 scripts/                    build.sh, verify.sh, stack-probe.sh, unit-tests.sh, deploy.sh
 tools/                      what the scripts call: packing, comparison, license collection
 tests/stack-probe/          the stack-overflow test
-.github/workflows/          verify.yml, which runs the scripts on Linux when started by hand
+.github/workflows/          verify.yml and rattle-stage0.yml, both started by hand, on Linux
+experiments/stage0/         the experiment below
 docs/                       the picture above
 ```
 

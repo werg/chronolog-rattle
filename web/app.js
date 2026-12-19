@@ -17,6 +17,7 @@ const STARTS = [
   { id: "add", label: "2 + 2 = 4", file: SCRATCH, swap: ["add 2 2 ≡ 4", "add 2 2 ≡ 5"] },
   { id: "toy", label: "Upstream primer", file: "docs/primer/src/Toy.antt" },
   { id: "nat", label: "Library: natural numbers", file: "lib/src/Nat.antt" },
+  { id: "integral", label: "Library: Riemann integral", file: "lib/reals/src/Analysis/Integral.antt" },
   { id: "own", label: "Blank", file: SCRATCH, text: "" },
 ];
 

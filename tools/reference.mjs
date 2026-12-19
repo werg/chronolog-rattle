@@ -44,7 +44,8 @@ const tally = (list) => `${list.length} (${list.filter((it) => it.code === 0).le
 // `among` says which files a case is checked among: "alone" (a core fixture imports nothing),
 // "library" (the files that the page packs) or "surface" (those, and every surface fixture).
 const core = [...(await filesUnder("fixtures/accept", { deep: true })), ...(await filesUnder("fixtures/reject", { deep: true }))];
-const library = await filesUnder("lib/src", { deep: false });
+// The library's own modules, and those of its real numbers, which one of the page's examples opens.
+const library = [...(await filesUnder("lib/src", { deep: false })), ...(await filesUnder("lib/reals/src", { deep: true }))];
 const first = [...(await all(core, "alone")), ...(await all(library, "library"))];
 await writeFile(output, JSON.stringify({ cases: first, sources: await texts(core) }));
 console.log(`core ${tally(first.filter((it) => it.among === "alone"))}; library ${tally(first.filter((it) => it.among === "library"))}`);

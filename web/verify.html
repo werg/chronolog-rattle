@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>rattle lite: verify it yourself</title>
+<title>rattle-tab: verify it yourself</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='3' y='3' width='10' height='10' rx='1.5' fill='%234fd18b'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
 <style>
@@ -27,18 +27,18 @@
 <body>
 <header>
   <div>
-    <a class="mark" href="./">rattle <span>lite</span></a>
+    <a class="mark" href="./">rattle<span>-tab</span></a>
     <h1>Verify it yourself</h1>
     <p>Does AnTT in a browser give the same answers as native AnTT? This page checks that on your machine, against Anthropic's own test files.</p>
   </div>
   <nav>
     <a href="./">Back to the checker</a>
-    <a href="https://github.com/yacinealloul/rattle-lite">Source</a>
+    <a href="https://github.com/yacinealloul/rattle-tab">Source</a>
   </nav>
 </header>
 <main>
-  <p>AnTT ships with fixtures whose verdict is pinned: files that must be accepted and files that must be rejected, each for a stated reason. This page runs the core-language ones through the WebAssembly build in your browser, then the modules of AnTT's library, each in a fresh worker. The surface-language fixtures, which exercise the elaborator, are optional because they are a larger download.</p>
-  <p>For each file it compares the exit status, the standard output and the standard error, byte for byte, with what a native build of the same sources wrote. The native answers were recorded on an arm64 Mac by <a href="https://github.com/yacinealloul/rattle-lite/blob/main/scripts/verify.sh">scripts/verify.sh</a>, which you can run to make your own.</p>
+  <p>AnTT ships with fixtures whose verdict is pinned: files that must be accepted and files that must be rejected, each for a stated reason. This page runs the core-language ones through the WebAssembly build in your browser, then the modules of AnTT's library and of its real numbers, each in a fresh worker. The surface-language fixtures, which exercise the elaborator, are optional because they are a larger download.</p>
+  <p>For each file it compares the exit status, the standard output and the standard error, byte for byte, with what a native build of the same sources wrote. The native answers were recorded on an arm64 Mac by <a href="https://github.com/yacinealloul/rattle-tab/blob/main/scripts/verify.sh">scripts/verify.sh</a>, which you can run to make your own.</p>
   <div class="run">
     <button id="start" class="primary" disabled>Run the comparison</button>
     <label><input type="checkbox" id="surface"> Also the 2,074 surface-language fixtures (7 MB more to download, and about twice as long)</label>
@@ -51,7 +51,7 @@
   <p id="module"></p>
 
   <h2>What a stack overflow does</h2>
-  <p>The checker catches panics to report its limits, so a stack overflow must never be taken for one: it has to end the run. This test runs a small Rust module, built with the checker's flags, that panics, then recurses inside <code>catch_unwind</code> until the browser's call stack runs out, then until the module's own stack does. Each overflow has to end the run in its own way, without running the code after it or the destructor of a value it cuts through. Its source is <a href="https://github.com/yacinealloul/rattle-lite/blob/main/tests/stack-probe/src/main.rs">tests/stack-probe</a>.</p>
+  <p>The checker catches panics to report its limits, so a stack overflow must never be taken for one: it has to end the run. This test runs a small Rust module, built with the checker's flags, that panics, then recurses inside <code>catch_unwind</code> until the browser's call stack runs out, then until the module's own stack does. Each overflow has to end the run in its own way, without running the code after it or the destructor of a value it cuts through. Its source is <a href="https://github.com/yacinealloul/rattle-tab/blob/main/tests/stack-probe/src/main.rs">tests/stack-probe</a>.</p>
   <div class="run"><button id="probe" class="quiet" disabled>Run the stack test</button></div>
   <div id="probed"></div>
 </main>

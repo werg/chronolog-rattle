@@ -69,11 +69,11 @@ const page = `<!doctype html>
 <title>Licenses and notices</title>
 <link rel="stylesheet" href="../style.css">
 <style>main { max-width: 86ch; padding: 0 28px 6dvh; } main p { color: var(--soft); } li { margin: 2px 0; }</style>
-<header><div><a class="mark" href="../">rattle <span>lite</span></a><h1>Licenses and notices</h1></div><nav><a href="../">Back to the checker</a></nav></header>
+<header><div><a class="mark" href="../">rattle<span>-tab</span></a><h1>Licenses and notices</h1></div><nav><a href="../">Back to the checker</a></nav></header>
 <main>
 <p>This site carries a WebAssembly build of AnTT, the proof assistant of
 <a href="https://github.com/anthropics/rattle">Rattle</a> (Copyright 2026 Anthropic PBC, Apache License 2.0), with the changes in
-<a href="https://github.com/yacinealloul/rattle-lite/blob/main/patches/antt-wasm32.patch">this patch</a>, and a copy of AnTT's library sources.
+<a href="https://github.com/yacinealloul/rattle-tab/blob/main/patches/antt-wasm32.patch">this patch</a>, and a copy of AnTT's library sources.
 The module also links the crates listed below, the Rust standard library (MIT or Apache-2.0, the Rust Project Contributors) with the crates it is built from${carried ? "" : ", whose notices this build could not find in its toolchain"},
 and <a href="https://github.com/WebAssembly/wasi-libc">wasi-libc</a>, which is named here without a copy of its notices: they are in its repository.</p>
 <ul>

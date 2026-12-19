@@ -1,0 +1,110 @@
+--- a/antt/crates/antt-wasm-sys/src/lib.rs
++++ b/antt/crates/antt-wasm-sys/src/lib.rs
+@@ -74,10 +74,12 @@
+     unsafe { *__errno_location() = why };
+ }
+ 
+-/// An anonymous private mapping of `len` bytes, as fresh pages at the end of the linear memory.
+-/// The protection and the flags are not used: the pages are always readable and writable. A
+-/// mapping asked for at an address is made there or refused, never made elsewhere: it is made
+-/// when the address is the end of the memory, which is how a mapping that lies last grows in place.
++/// EXPERIMENT: runs of pages that were unmapped, as (start, bytes), sorted by address and merged.
++/// A mapping at no chosen address is cut from the smallest run that holds it, and zeroed.
++static mut FREE: [(usize, usize); 2048] = [(0, 0); 2048];
++static mut FREE_COUNT: usize = 0;
++static mut FREE_BYTES: u64 = 0;
++
+ pub unsafe fn mmap(addr: *mut c_void, len: size_t, _prot: c_int, _flags: c_int, fd: c_int, _offset: off_t) -> *mut c_void {
+     if fd != -1 || len == 0 {
+         refused(EINVAL);
+@@ -87,18 +89,75 @@
+         refused(ENOMEM);
+         return MAP_FAILED;
+     }
+-    let before = core::arch::wasm32::memory_grow(0, len.div_ceil(PAGE));
++    let need = len.div_ceil(PAGE) * PAGE;
++    if addr.is_null() {
++        // SAFETY: this target has one thread, and nothing else touches the list.
++        unsafe {
++            let free = &mut *(&raw mut FREE);
++            let count = &mut *(&raw mut FREE_COUNT);
++            let mut best = usize::MAX;
++            for k in 0..*count {
++                if free[k].1 >= need && (best == usize::MAX || free[k].1 < free[best].1) {
++                    best = k;
++                }
++            }
++            if best != usize::MAX {
++                let start = free[best].0;
++                if free[best].1 == need {
++                    free.copy_within(best + 1..*count, best);
++                    *count -= 1;
++                } else {
++                    free[best] = (start + need, free[best].1 - need);
++                }
++                *(&raw mut FREE_BYTES) -= need as u64;
++                core::ptr::write_bytes(start as *mut u8, 0, need);
++                return start as *mut c_void;
++            }
++        }
++    }
++    let before = core::arch::wasm32::memory_grow(0, need / PAGE);
+     if before == usize::MAX {
+         refused(ENOMEM);
+         return MAP_FAILED;
+     }
+-    // (in range: the memory grew, so it began below 4 GiB)
+     (before * PAGE) as *mut c_void
+ }
+ 
+-/// The pages stay part of the linear memory, which cannot shrink. They are not handed out again,
+-/// because a later mapping has to read as zero.
+-pub unsafe fn munmap(_addr: *mut c_void, _len: size_t) -> c_int {
++/// EXPERIMENT: a whole mapping is given back to the list. Every mapping begins on a page and owns
++/// whole pages, so the end is rounded up. A range that does not begin on a page is left alone.
++pub unsafe fn munmap(addr: *mut c_void, len: size_t) -> c_int {
++    let start = addr.addr();
++    if start % PAGE != 0 || len == 0 {
++        return 0;
++    }
++    let bytes = len.div_ceil(PAGE) * PAGE;
++    // SAFETY: as in `mmap`.
++    unsafe {
++        let free = &mut *(&raw mut FREE);
++        let count = &mut *(&raw mut FREE_COUNT);
++        let mut at = 0;
++        while at < *count && free[at].0 < start {
++            at += 1;
++        }
++        let joins_before = at > 0 && free[at - 1].0 + free[at - 1].1 == start;
++        let joins_after = at < *count && start + bytes == free[at].0;
++        if joins_before && joins_after {
++            free[at - 1].1 += bytes + free[at].1;
++            free.copy_within(at + 1..*count, at);
++            *count -= 1;
++        } else if joins_before {
++            free[at - 1].1 += bytes;
++        } else if joins_after {
++            free[at] = (start, bytes + free[at].1);
++        } else if *count < free.len() {
++            free.copy_within(at..*count, at + 1);
++            free[at] = (start, bytes);
++            *count += 1;
++        } else {
++            return 0;
++        }
++        *(&raw mut FREE_BYTES) += bytes as u64;
++    }
+     0
+ }
+ 
+@@ -115,7 +174,8 @@
+ /// The limit that both resources report: what is left of the memory planned for ([`planned`]),
+ /// and never less than a sixteenth of it. AnTT sizes its reservations to fit a part of it.
+ pub unsafe fn getrlimit(_resource: c_int, limit: *mut rlimit) -> c_int {
+-    let left = planned().saturating_sub(end()).max(planned() / 16);
++    let used = end() - unsafe { *(&raw const FREE_BYTES) };
++    let left = planned().saturating_sub(used).max(planned() / 16);
+     // SAFETY: the caller passes a struct to write to, as for libc's function.
+     unsafe { *limit = rlimit { rlim_cur: left, rlim_max: left } };
+     0
