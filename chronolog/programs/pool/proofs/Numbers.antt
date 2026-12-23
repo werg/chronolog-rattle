@@ -1,0 +1,40 @@
+-- The arithmetic behind the pool: products of up to 192 bits in two halves, and no sum that doesn't fit.
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
+from native.Bool use eqb, leb, ltb
+from native.Nat use add-mul, div-le_of_le-mul, mul-le-mul, mul-le-mul_right, mul_assoc, mul_comm
+from std.Bool use ◌&&◌, ◌||◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+abbrev pub half : ℕ
+half = 18446744073709551616
+
+abbrev pub most : ℕ
+most = 18446744073709551615
+
+-- Two factors below their bounds.
+pub fits : {a b c d : ℕ} → a ≤ c → b ≤ d → a * b ≤ c * d
+fits = mul-le-mul
+
+pub low_fits : (a m : ℕ) → m < half → a % half * m ≤ most * most
+low_fits a m small = fits {c = most} {d = most} omega (omega small)
+
+pub high_fits : (a m : ℕ) → a < half * half → m < half → a / half * m ≤ most * most
+high_fits a m small_a small_m = fits {c = most} {d = most} (omega small_a) (omega small_m)
+
+-- The two halves are the product.
+pub halves : (a m : ℕ) → (a / half * m + a % half * m / half) * half + a % half * m % half ≡ a * m
+halves a m =
+    let whole : a ≡ a / half * half + a % half = omega in
+    let product : a * m ≡ a / half * half * m + a % half * m = ap (λ x. x * m) whole ∙ add-mul (a / half * half) (a % half) m in
+    let moved : a / half * half * m ≡ a / half * m * half =
+      mul_assoc (a / half) half m ∙ ap (λ x. a / half * x) (mul_comm half m) ∙ sym (mul_assoc (a / half) m half) in
+    omega (product, moved)
+
+-- Of two numbers in halves, the upper ones decide, and if they're equal the lower ones do.
+pub halves_compare : (x0 x1 y0 y1 a b : ℕ) → x0 * half + x1 ≡ a → x1 < half → y0 * half + y1 ≡ b → y1 < half
+    → ltb x0 y0 || eqb x0 y0 && leb x1 y1 ≡ leb a b
+halves_compare x0 x1 y0 y1 a b is_a small_x is_b small_y = grind
+
+-- One more part of a list's worth, and one part of what somebody takes along.
+pub part_fits : (m has shares : ℕ) → m ≤ shares → 0 < shares → has ≤ most → (m * has / shares ≤ has) × (m * has ≤ most * most → m * has < half * half)
+part_fits m has shares less some small = (div-le_of_le-mul shares (mul-le-mul_right has less), λ it. omega it)

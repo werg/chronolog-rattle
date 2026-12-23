@@ -1,33 +1,46 @@
 //! How a program on Chronolog meets its host: the host has some bytes for it, and takes some bytes back.
 //!
-//! The two calls are Linux's `read` of file 0 and `write` to file 1, since Rattle's model of the outside is
-//! Linux's. A host starts a fresh module for each input, so a program keeps nothing between two answers.
+//! The two calls are Linux's `read` of file 0 and `write` to file 1, since Rattle's model of the outside is Linux's. A host starts a
+//! fresh module for each input, so a program keeps nothing between two answers.
+//!
+//! A program that calls `input` once and then `answer` once at most can promise something of its answer, by one clause on `main`:
+//! `always io { specs.Own (chronolog.Answers specs.Promise) io.log }`. Then its module keeps that promise (`../told`).
 
-#[system_call = "read"]
-unsafe fn read(file: u32, buffer: *mut u8, size: usize) -> isize;
+#![never_panics]
 
-#[system_call = "write"]
-unsafe fn write(file: u32, bytes: *const u8, size: usize) -> isize;
+use std::io;
 
-/// Fills `room` with the input, and gives the length of what it had. A longer input is cut.
-#[unconfined]
-pub fn input(room: &mut [u8]) -> usize {
+/// Reads the whole input to the start of `room`, and gives its length. `None` if there is no byte to spare then, since only a read
+/// that asks for more and gets nothing shows the end.
+pub fn input(room: &mut [u8]) -> Option<usize>
+    ensures { length room.new ≡ length room.old }
+    ensures { (count : ℕ) → result ≡ Some count → count < length room.old }
+    requires io { (io.old ≡ []) × (length room.old ≤ 1073741824) }
+    always io { specs.Own specs.OnlyReads io.log }
+    ensures io { (count : ℕ) → result ≡ Some count → specs.HasRead io.new (take count room.new) }
+{
     let mut done = 0;
     while done < room.len() {
-        let rest = &mut room[done..];
-        let len = rest.len();
-        let got = unsafe { read(0, rest.as_mut_ptr(), len) };
-        if got <= 0 {
-            return done;
+        let Ok(more) = io::read(0, &mut room[done..]) else {
+            return None;
+        };
+        if more == 0 {
+            return Some(done);
         }
-        done += got as usize;
+        done += more;
     }
-    done
+    None
 }
 
-/// Gives the answer, and says whether the host took all of it.
-#[unconfined]
-pub fn answer(bytes: &[u8]) -> bool {
-    let len = bytes.len();
-    unsafe { write(1, bytes.as_ptr(), len) == len as isize }
+/// Gives the answer, and says whether the host took all of it. An empty answer is none.
+pub fn answer(bytes: &[u8]) -> bool
+    always io { specs.Own (specs.Gives bytes.now io.old) io.log }
+{
+    if bytes.is_empty() {
+        return false;
+    }
+    match io::write(1, bytes) {
+        Ok(count) => count == bytes.len(),
+        Err(_) => false,
+    }
 }

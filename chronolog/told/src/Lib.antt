@@ -1,0 +1,88 @@
+-- A program that reads its input to the end and then answers once tells of its input. `HasRead` and `Answers` are what its author says of its calls, in the
+-- words of the crate `chronolog`; `Told` is what the promise about the module asks.
+from Prim.Native.Nat use Ordering, suc, zero, ℕ, ◌<◌
+from Rattle.std.specs.System.Io use Exchange, bytes_in, bytes_read, input_of, is_transfer
+from Prim.Native.String use String, compare
+from Rattle.chronolog.specs use Answers, OnlyReads, is_read
+from RattleGuarantees.Calls use is_named
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from RattleLanguage.Options use all
+from Wasm.Promise use first_bytes
+from WasmBackend.Telling use answers_once, got, heard, silent
+from WasmBackend.Told use Told, concerns, given, is_answer, is_input, size_asked
+from text.TextEquality use path_by_compare
+from native.Bool use eqb, leb
+from native.List use get_or, take
+from std.Bool use Bool, false, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+both : (a b : Bool) → a && b ≡ true → (a ≡ true) × (b ≡ true)
+both a b h = (grind_qf, grind_qf)
+
+pub all_split : (earlier : List Exchange) (last : Exchange) → OnlyReads (earlier ++ [ last ]) → OnlyReads earlier × (is_read last ≡ true)
+all_split [] last h = (refl, (both (is_read last) true h).0)
+all_split (call ∷ rest) last h =
+    let now = both (is_read call) (all is_read (rest ++ [ last ])) h in
+    let (before, at_last) = all_split rest last now.1 in (rw (now.0, before) refl, at_last)
+
+-- What a read is, in the words of the promise.
+by_arguments : (reads : Bool) (arguments : List ℕ)
+    → (reads && elim arguments as (λ _. Bool) [ [ own, suc _ ] ↦ eqb own 0 | _ ↦ false ])
+        && elim arguments as (λ _. Bool) [ [ _, size ] ↦ leb size 1073741824 | _ ↦ false ] ≡ true
+    → (reads ≡ true) × (concerns 0 arguments ≡ true) × (0 < get_or arguments 1 0)
+by_arguments reads [] h = absurd grind_qf
+by_arguments reads (_ ∷ []) h = absurd grind_qf
+by_arguments reads (_ ∷ zero ∷ []) h = absurd grind_qf
+by_arguments reads (own ∷ suc size ∷ []) h = (grind_qf, grind_qf, omega)
+by_arguments reads (_ ∷ _ ∷ _ ∷ _) h = absurd grind_qf
+
+named_is : (wanted name : String) → is_named wanted name ≡ true → wanted ≡ name
+named_is wanted name h = path_by_compare wanted name (by_order (compare wanted name) h)
+  where
+    by_order : (it : Ordering) → (elim it as (λ _. Bool) [ Ordering.eq ↦ true | _ ↦ false ]) ≡ true → it ≡ Ordering.eq
+    by_order Ordering.eq _ = refl
+    by_order Ordering.lt h = absurd (cc h)
+    by_order Ordering.gt h = absurd (cc h)
+
+never_both : (name : String) → is_named "read" name ≡ true → is_named "write" name ≡ false
+never_both name h = subst (λ n. is_named "write" n ≡ false) (named_is "read" name h) refl
+
+read_is : (call : Exchange) → is_read call ≡ true → (is_input call ≡ true) × (is_answer call ≡ false) × (0 < size_asked call)
+read_is call h =
+    let (reads, concerns, asks) = by_arguments (is_named "read" call.request.name) call.request.arguments h in
+    (rw (reads, concerns) refl, rw (never_both call.request.name reads) refl, asks)
+
+taken : (count : ℕ) (bytes : List ℕ) → take count bytes ≡ first_bytes count bytes
+taken zero _ = refl
+taken (suc _) [] = refl
+taken (suc count) (x ∷ rest) = ap (λ l. x ∷ l) (taken count rest)
+
+got_is : (call : Exchange) (result : ℤ) → call.result ≡ result → got call ≡ bytes_read call
+got_is call (pos count) is = rw is (sym (taken count (get_or call.received 0 [])))
+got_is call (negsuc _) is = rw is refl
+
+pub reads_give_none : (calls : List Exchange) → OnlyReads calls → given calls ≡ []
+reads_give_none [] _ = refl
+reads_give_none (call ∷ rest) h =
+    let now = both (is_read call) (all is_read rest) h in rw ((read_is call now.0).1, reads_give_none rest now.1) refl
+
+pub all_heard : (calls : List Exchange) → OnlyReads calls → heard calls ≡ bytes_in 0 calls
+all_heard [] _ = refl
+all_heard (call ∷ rest) h =
+    let now = both (is_read call) (all is_read rest) h in
+    let reads = both (is_transfer "read" 0 call) _ now.0 in
+    let same : got call ≡ input_of 0 call = got_is call call.result refl ∙ sym (rw reads.0 refl) in
+    rw (read_is call now.0).0 (rw (same, all_heard rest now.1) refl)
+
+-- What such a program tells of its input, by the promise's own words.
+pub answers_tell : {P : (input answer : List ℕ) → Type 0} (calls : List Exchange) → Answers P calls → Told P calls
+answers_tell calls (inl only) = silent calls (reads_give_none calls only)
+answers_tell {P} calls (inr (reads, input, bytes, (earlier, last, was, only, got_none, all_of_it), (answer, is, sent), right)) =
+    let before = all_split earlier last (subst OnlyReads (sym was) only) in
+    let last_is = read_is last before.1 in
+    subst (Told P) (ap (λ l. l ++ [ answer ]) was ∙ is)
+      (answers_once {P = P} earlier last answer (ap given was ∙ reads_give_none reads only) last_is.0 last_is.2 got_none
+        (λ _. subst (λ i. P i (get_or answer.request.sent 0 [])) (sym (all_heard earlier before.0 ∙ all_of_it))
+          (subst (P input) (sym (ap (λ l. get_or l 0 []) sent)) right)))

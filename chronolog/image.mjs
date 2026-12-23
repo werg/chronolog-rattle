@@ -39,6 +39,20 @@ export const enter = (instance, entry, bytes) => {
   return instance.exports[entry]()
 }
 
+/** What a check over a metered image has found: [verdict, exit status]. `refused` is the same on every device: the file is wrong, or takes more than the
+ * rules allow. A device that can't provide what the rules allow, or whose engine breaks the run off, has `not judged`, and that says nothing of the file. */
+export const judge = (module, imports, run) => {
+  let instance
+  try {
+    instance = new WebAssembly.Instance(module, imports)
+    const status = run(instance)
+    return [status === 0 ? 'passed' : 'refused', status]
+  } catch (e) {
+    const trapped = instance?.exports.__chronolog_grow_refused?.value === 0 && e instanceof WebAssembly.RuntimeError
+    return trapped ? ['refused', 3] : [`not judged (${e})`, 4]
+  }
+}
+
 const leb = n => { const out = []; do { let b = n % 128; n = Math.floor(n / 128); if (n) b |= 128; out.push(b) } while (n); return Buffer.from(out) }
 // (`i32.const` takes a signed number)
 const signed = n => { n |= 0; const out = []; for (;;) { const b = n & 127; n >>= 7; if ((n === 0 && !(b & 64)) || (n === -1 && b & 64)) { out.push(b); break } out.push(b | 128) } return Buffer.from(out) }

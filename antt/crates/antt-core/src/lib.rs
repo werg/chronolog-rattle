@@ -424,6 +424,7 @@ fn check(
             (missing, found, last.collect()),
             proved,
         )
+        .and_then(|()| say("passed".into()))
         // (freeing the session would take seconds)
         .map(|()| std::process::exit(0))
     };
@@ -567,7 +568,7 @@ fn tell(
         );
         return Err((3, why));
     }
-    say("passed".into())
+    Ok(())
 }
 
 /// The whole program.

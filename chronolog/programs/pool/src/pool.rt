@@ -1,0 +1,181 @@
+//! The base of every pool. Somebody's own terms propose a step, and nothing is known of them. It passes only if one share isn't
+//! worth less afterwards. The law is `specs/Law.antt`: `Fair`, and `part` for whoever leaves.
+
+/// What somebody brings, the shares they give back, and what they'd like. `kind` and `n` mean what the terms say they mean.
+pub struct Ask<'a> {
+    pub signer: u64,
+    pub puts: &'a [u64],
+    pub burns: u64,
+    pub kind: u64,
+    pub n: u64,
+}
+
+/// What a share is worth: of each asset by itself, or all together by a list of what one of each counts.
+pub enum Kind<'a> {
+    Each,
+    List(&'a [u64]),
+}
+
+/// Anybody's terms. They fill in what the asker gets and what the pool's keeper gets, and answer with the new shares, or refuse.
+pub trait Terms {
+    fn answer(&self, has: &[u64], shares: u64, ask: &Ask, gets: &mut [u64], keeper: &mut [u64]) -> Option<u64>
+        ensures same_length { length gets.new ≡ length gets.old × length keeper.new ≡ length keeper.old };
+}
+
+/// `a * m` for up to 192 bits: the upper part, and the lower 64 bits.
+#[total]
+fn wide(a: u128, m: u64) -> (u128, u128)
+    ensures { result.0 * 2 ^ 64 + result.1 ≡ a * m }
+    ensures { result.1 < 2 ^ 64 }
+{
+    let half = 18446744073709551616u128;
+    let low = a % half * m as u128;
+    (a / half * m as u128 + low / half, low % half)
+}
+
+#[total]
+fn at_most(a: u128, m: u64, b: u128, n: u64) -> bool
+    ensures { result ≡ leb (a * m) (b * n) }
+{
+    let (x, y) = (wide(a, m), wide(b, n));
+    x.0 < y.0 || x.0 == y.0 && x.1 <= y.1
+}
+
+/// `None` if it doesn't fit.
+#[total]
+fn worth(list: &[u64], has: &[u64]) -> Option<u128>
+    ensures {
+        (sum : ℕ) → result ≡ Some sum
+          → (length list.now ≡ length has.now) × (sum ≡ specs.worth (specs.at list.now) (specs.at has.now) (length has.now))
+    }
+{
+    if list.len() != has.len() {
+        return None;
+    }
+    let mut sum = 0u128;
+    let mut i = 0;
+    while i < has.len() {
+        let one = list[i] as u128 * has[i] as u128;
+        if one > u128::MAX - sum {
+            return None;
+        }
+        sum += one;
+        i += 1;
+    }
+    Some(sum)
+}
+
+/// Of each single asset there is no less for a share.
+#[total]
+fn all_parts(a: &[u64], a_shares: u64, b: &[u64], b_shares: u64) -> bool
+    ensures {
+        result ≡ true → (length a.now ≡ length b.now)
+          × ((i : ℕ) → b_shares * specs.at a.now i ≤ a_shares * specs.at b.now i)
+    }
+{
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < a.len() {
+        if b_shares as u128 * a[i] as u128 > a_shares as u128 * b[i] as u128 {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+#[total]
+fn fair(kind: &Kind, a: &[u64], a_shares: u64, b: &[u64], b_shares: u64) -> bool
+    requires { length a.now ≡ length b.now }
+    ensures { result ≡ true → specs.Fair (specs.meant kind.now) (specs.pool a.now a_shares) (specs.pool b.now b_shares) }
+{
+    if a_shares == 0 || all_parts(a, a_shares, b, b_shares) {
+        return true;
+    }
+    match kind {
+        Kind::Each => false,
+        Kind::List(list) => match (worth(list, a), worth(list, b)) {
+            (Some(x), Some(y)) => at_most(x, b_shares, y, a_shares),
+            _ => false,
+        },
+    }
+}
+
+/// Fills in what the pool has afterwards. False if something is missing.
+#[total]
+fn after(has: &[u64], puts: &[u64], gets: &[u64], keeper: &[u64], next: &mut [u64]) -> bool
+    ensures { length next.new ≡ length next.old }
+    ensures {
+        result ≡ true → (length next.new ≡ length has.now)
+          × ((i : ℕ) → specs.at next.new i + specs.at gets.now i + specs.at keeper.now i ≡ specs.at has.now i + specs.at puts.now i)
+    }
+{
+    let n = has.len();
+    if puts.len() != n || gets.len() != n || keeper.len() != n || next.len() != n {
+        return false;
+    }
+    let mut i = 0;
+    while i < n {
+        let more = has[i] as u128 + puts[i] as u128;
+        let less = gets[i] as u128 + keeper[i] as u128;
+        if less > more || more - less > 18446744073709551615 {
+            return false;
+        }
+        next[i] = (more - less) as u64;
+        i += 1;
+    }
+    true
+}
+
+/// One step. Whatever the terms answer, no share is worth less afterwards, and just what was answered has moved.
+/// It gives the pool's shares after the step, and fills in what the pool has, what the asker gets and what the keeper gets.
+pub fn step<T: Terms>(
+    kind: &Kind, terms: &T, has: &[u64], shares: u64, ask: &Ask, next: &mut [u64], gets: &mut [u64], keeper: &mut [u64],
+) -> Option<u64>
+    ensures {
+        (left : ℕ) → result ≡ Some left
+          → specs.Fair (specs.meant kind.now) (specs.pool has.now shares) (specs.pool next.new left)
+          × ((i : ℕ) → specs.at next.new i + specs.at gets.new i + specs.at keeper.new i ≡ specs.at has.now i + specs.at ask.now.puts.now i)
+          × (ask.now.burns ≤ shares)
+          × ((new : ℕ) × (left + ask.now.burns ≡ shares + new))
+    }
+{
+    let new = terms.answer(has, shares, ask, gets, keeper)?;
+    if ask.burns > shares || new > u64::MAX - (shares - ask.burns) {
+        return None;
+    }
+    let left = shares - ask.burns + new;
+    if after(has, ask.puts, gets, keeper, next) && fair(kind, has, shares, next, left) {
+        Some(left)
+    } else {
+        None
+    }
+}
+
+/// The way out. No terms are asked. The part of everything, rounded down, and the shares that are left.
+#[total]
+pub fn leave(has: &mut [u64], shares: u64, m: u64, out: &mut [u64]) -> Option<u64>
+    requires { length out.old ≡ length has.old }
+    ensures {
+        elim result [
+          | Some left ↦ (m ≤ shares) × (0 < shares) × (left ≡ shares - m) × (length has.new ≡ length has.old) × (length out.new ≡ length has.old)
+              × ((i : ℕ) → specs.at out.new i ≡ specs.part (specs.pool has.old shares) m i)
+              × ((i : ℕ) → specs.at has.new i ≡ (specs.leave (specs.pool has.old shares) m).has i)
+          | None ↦ (shares < m) ⊎ (shares ≡ 0)
+        ]
+    }
+{
+    if m > shares || shares == 0 {
+        return None;
+    }
+    let mut i = 0;
+    while i < has.len() {
+        let part = (m as u128 * has[i] as u128 / shares as u128) as u64;
+        has[i] -= part;
+        out[i] = part;
+        i += 1;
+    }
+    Some(shares - m)
+}

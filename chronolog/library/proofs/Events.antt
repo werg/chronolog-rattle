@@ -1,0 +1,54 @@
+-- What one more read, the last read and the one write do to the calls so far.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌≤◌
+from Rattle.chronolog.specs use Gives, HasRead, OnlyReads, is_read
+from Rattle.std.specs.Lemmas.Io use all_and_one_more, count_is, is_a_read, read_adds_input
+from Rattle.std.specs.System.Io use Exchange, Reads, StartsWith, Writes, bytes_in, bytes_read
+from RattleIntegers.Integer use pos
+from RattleLanguage.Options use all
+from native.Bool use leb
+from native.List use drop, take
+from std.Bool use true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+leb_by : (a b : ℕ) → a ≤ b → leb a b ≡ true
+leb_by a b h = grind_qf
+
+one_later : (a b : ℕ) → suc a + b ≡ suc (a + b)
+one_later a b = omega
+
+take_none : (count : ℕ) → take {A = ℕ} count [] ≡ []
+take_none zero = refl
+take_none (suc _) = refl
+
+take_of_more : (a b : ℕ) (bytes : List ℕ) → take (a + b) bytes ≡ take a bytes ++ take b (drop a bytes)
+take_of_more zero b bytes = ap (λ n. take n bytes) omega
+take_of_more (suc a) b [] = take_none (suc a + b) ∙ sym (take_none b)
+take_of_more (suc a) b (x ∷ rest) =
+    ap (λ n. take n (x ∷ rest)) (one_later a b) ∙ ap (λ l. x ∷ l) (take_of_more a b rest)
+
+mod _ {io after : List Exchange} {size : ℕ} (it : Reads 0 size io after) (few : size ≤ 1073741824) where
+  it_reads : is_read it.call ≡ true
+  it_reads = rw (is_a_read it, it.arguments) (leb_by size 1073741824 few)
+
+  pub reads_on : OnlyReads io → OnlyReads after
+  reads_on only = ap (all is_read) (sym it.is_next) ∙ all_and_one_more is_read io it.call it_reads ∙ only
+
+  -- The bytes before `done` stay, and the call brought those from there on.
+  pub fills : (done count : ℕ) (old new : List ℕ)
+      → bytes_in 0 io ≡ take done old
+      → take done new ≡ take done old
+      → it.call.result ≡ pos count
+      → StartsWith (drop done new) it.call
+      → bytes_in 0 after ≡ take (done + count) new
+  fills done count old new before same answered starts =
+      read_adds_input it
+      ∙ ap (◌++ bytes_read it.call) (before ∙ sym same)
+      ∙ ap (take done new ++◌) (sym starts ∙ ap (λ n. take n (drop done new)) (count_is it.call count answered))
+      ∙ sym (take_of_more done count new)
+
+  pub ends : (input : List ℕ) → OnlyReads io → bytes_in 0 io ≡ input → it.call.result ≡ pos 0 → HasRead after input
+  ends input only all_of_it nothing = (io, it.call, it.is_next, reads_on only, nothing, all_of_it)
+
+pub gives : {io after : List Exchange} (bytes : List ℕ) → Writes 1 bytes io after → Gives bytes io after
+gives bytes it = (it.call, it.is_next, it.sent)

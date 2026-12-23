@@ -1,0 +1,112 @@
+-- One form behind all pools: a step passes only if one share isn't worth less afterwards. The law of a7236's `Pools.lean`, word for word.
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from native.Nat use
+    div-le_of_le-mul, le_of_mul-le-mul_left, mul-add, mul-div-le, mul-le-mul_left, mul-le-mul_right, mul-sub, mul_comm,
+    mul_left_comm
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub Holds : Type 0
+Holds = ℕ → ℕ
+
+abbrev pub times : ℕ → Holds → Holds
+times k has i = k * has i
+
+-- What "not worth less" may mean: more of everything is never less, and it doesn't depend on the size.
+pub record Kind : Type 1 where
+  pub le : Holds → Holds → Type 0
+  pub up : {h h' : Holds} → ((i : ℕ) → h i ≤ h' i) → le h h'
+  pub trans : {a b c : Holds} → le a b → le b c → le a c
+  pub grows : {k : ℕ} {h h' : Holds} → le h h' → le (times k h) (times k h')
+  pub shrinks : {k : ℕ} {h h' : Holds} → 0 < k → le (times k h) (times k h') → le h h'
+
+pub record Pool : Type 0 where
+  pub has : Holds
+  pub shares : ℕ
+
+-- The one line. Each share's part before, against each share's part after, without fractions. If nobody has a share, nobody can lose.
+abbrev pub Fair : Kind → Pool → Pool → Type 0
+Fair K a b = (a.shares ≡ 0) ⊎ K.le (times b.shares a.has) (times a.shares b.has)
+
+abbrev pub part : Pool → (m i : ℕ) → ℕ
+part a m i = m * a.has i / a.shares
+
+abbrev pub leave : Pool → ℕ → Pool
+leave a m = record { has = λ i. a.has i - part a m i; shares = a.shares - m }
+
+pub fair_refl : (K : Kind) (a : Pool) → Fair K a a
+fair_refl K a = inr (K.up λ _. omega)
+
+-- Fair steps add up, as long as somebody has a share in between.
+pub fair_trans : {K : Kind} {a b c : Pool} → 0 < b.shares → Fair K a b → Fair K b c → Fair K a c
+fair_trans _ (inl none) _ = inl none
+fair_trans some (inr _) (inl none) = absurd (omega (some, none))
+fair_trans {K = K} {a = a} {b = b} {c = c} some (inr x) (inr y) =
+    let swap : (j k : ℕ) (h : Holds) → times j (times k h) ≡ times k (times j h) = λ j k h i n. mul_left_comm j k (h n) i in
+    let first : K.le (times b.shares (times c.shares a.has)) (times c.shares (times a.shares b.has)) =
+      subst (λ h. K.le h (times c.shares (times a.shares b.has))) (swap c.shares b.shares a.has) (K.grows {k = c.shares} x) in
+    let then_ : K.le (times c.shares (times a.shares b.has)) (times b.shares (times a.shares c.has)) =
+      subst (λ h. K.le h (times b.shares (times a.shares c.has))) (swap a.shares c.shares b.has)
+        (subst (K.le (times a.shares (times c.shares b.has))) (swap a.shares b.shares c.has) (K.grows {k = a.shares} y)) in
+    inr (K.shrinks some (K.trans first then_))
+
+-- Any course of steps while `m` shares stay where they are.
+pub data Course (K : Kind) (m : ℕ) : Pool → Pool → Type 0 where
+  no_step : (a : Pool) → Course K m a a
+  one_more : {a b c : Pool} → Course K m a b → m ≤ c.shares → Fair K b c → Course K m a c
+
+-- Whoever keeps their share: it's never worth less, whatever others do and whatever the rule answers.
+pub my_share_keeps : {K : Kind} {m : ℕ} {a b : Pool} → 0 < m → m ≤ a.shares → Course K m a b → (m ≤ b.shares) × Fair K a b
+my_share_keeps {K} _ there (no_step a) = (there, fair_refl K a)
+my_share_keeps {K} {a = a} some there (one_more {b = b} {c = c} earlier stays fair) =
+    let (before, so_far) = my_share_keeps some there earlier in (stays, fair_trans {K = K} {a = a} {b = b} {c = c} (omega (some, before)) so_far fair)
+
+sub-mul : (n m k : ℕ) → (n - m) * k ≡ n * k - m * k
+sub-mul n m k = mul_comm (n - m) k ∙ mul-sub k n m ∙ rw (mul_comm k n, mul_comm k m) refl
+
+-- Taking out one's part of everything passes in every kind and every state. So no rule is asked for it.
+pub can_leave : (K : Kind) (a : Pool) (m : ℕ) → Fair K a (leave a m)
+can_leave K a m = inr (K.up λ i. rw (mul-sub a.shares (a.has i) (part a m i), sub-mul a.shares m (a.has i)) (omega (mul-div-le (m * a.has i) a.shares)))
+
+pub part_le : (a : Pool) {m : ℕ} → m ≤ a.shares → (i : ℕ) → part a m i ≤ a.has i
+part_le a there i = div-le_of_le-mul a.shares (mul-le-mul_right (a.has i) there)
+
+-- ---- Two kinds
+
+-- The strictest: of each single asset there is no less for a share.
+abbrev pub each : Kind
+each = record {
+  le = λ h h'. (i : ℕ) → h i ≤ h' i;
+  up = λ up. up;
+  trans = λ x y i. omega (x i, y i);
+  grows = λ {k} x i. mul-le-mul_left k (x i);
+  shrinks = λ some x i. le_of_mul-le-mul_left (x i) some;
+}
+
+-- What the first `n` assets count together, if one of asset `i` counts `w i`.
+abbrev pub worth : (w h : Holds) → ℕ → ℕ
+worth w h zero = 0
+worth w h (suc n) = worth w h n + w n * h n
+
+pub worth_times : (w : Holds) (k : ℕ) (h : Holds) (n : ℕ) → worth w (times k h) n ≡ k * worth w h n
+worth_times _ _ _ zero = omega
+worth_times w k h (suc n) = rw (worth_times w k h n, mul_left_comm (w n) k (h n)) (sym (mul-add k (worth w h n) (w n * h n)))
+
+pub worth_up : (w : Holds) {h h' : Holds} → ((i : ℕ) → h i ≤ h' i) → (n : ℕ) → worth w h n ≤ worth w h' n
+worth_up _ _ zero = omega
+worth_up w up (suc n) = omega (worth_up w up n, mul-le-mul_left (w n) (up n))
+
+-- A price list.
+abbrev pub listed : (w : Holds) (n : ℕ) → Kind
+listed w n = record {
+  le = λ h h'. worth w h n ≤ worth w h' n;
+  up = λ up. worth_up w up n;
+  trans = λ x y. omega (x, y);
+  grows = λ {k} {h} {h'} x. rw (worth_times w k h n, worth_times w k h' n) (mul-le-mul_left k x);
+  shrinks = λ {k} {h} {h'} some x. le_of_mul-le-mul_left (rw (worth_times w k h n, worth_times w k h' n) at x) some;
+}
+
+-- What is fair of each asset is fair in every kind.
+pub each_is_fair : (K : Kind) {a b : Pool} → Fair each a b → Fair K a b
+each_is_fair _ (inl none) = inl none
+each_is_fair K (inr x) = inr (K.up x)

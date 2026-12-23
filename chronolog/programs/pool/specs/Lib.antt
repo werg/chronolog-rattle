@@ -1,0 +1,23 @@
+-- The pool's law, and what a slice of numbers means in it.
+pub mod Law
+pub from Rattle.pool.specs.Law use Fair, Holds, Kind, Pool, each, leave, listed, part, worth
+from Prim.Native.Nat use ℕ
+from RattleGenerated.Prelude use List
+from Rattle.pool.types use pool-Kind
+from native.List use get_or, length
+
+-- How much there is of each asset. Of one that isn't listed there is nothing.
+abbrev pub at : List ℕ → Holds
+at has i = get_or has i 0
+
+abbrev pub pool : (has : List ℕ) (shares : ℕ) → Pool
+pool has shares = record { has = at has; shares = shares }
+
+-- What the owner's choice means.
+abbrev pub meant : pool-Kind → Kind
+meant pool-Kind.Each = each
+meant (pool-Kind.List list) = listed (at list.now) (length list.now)
+
+pub mod Promise
+pub from Rattle.chronolog.specs use Answers, Own
+pub from Rattle.pool.specs.Promise use Passes, four, word

@@ -1,0 +1,54 @@
+-- What the program's bytes mean, and what it promises of its answer.
+--
+-- The input is 24 numbers of 8 bytes, the lowest byte first: how much there is of the 4 assets, the shares, what one of each asset
+-- counts, the act (0: leave), the shares that go out or are given back, and for any other act what comes in of each asset, what the asker
+-- gets, what the keeper gets, and the new shares. The answer is 9 numbers: what there is of each asset, the shares, and what the asker gets.
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.pool.specs.Law use Fair, Pool, leave, listed, part
+from native.List use get_or, length
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+
+abbrev byte : List ℕ → ℕ → ℕ
+byte bytes i = get_or bytes i 0
+
+abbrev pub word : List ℕ → ℕ → ℕ
+word bytes at =
+    let i = 8 * at in
+    byte bytes i + 256 * (byte bytes (i + 1) + 256 * (byte bytes (i + 2) + 256 * byte bytes (i + 3)))
+      + 4294967296 * (byte bytes (i + 4) + 256 * (byte bytes (i + 5) + 256 * (byte bytes (i + 6) + 256 * byte bytes (i + 7))))
+
+abbrev pub four : List ℕ → ℕ → List ℕ
+four bytes at = [ word bytes at, word bytes (at + 1), word bytes (at + 2), word bytes (at + 3) ]
+
+-- Numbers from place `at` on, and none beyond the fourth.
+abbrev pub from_place : List ℕ → ℕ → ℕ → ℕ
+from_place bytes at i = get_or (four bytes at) i 0
+
+mod _ (input answer : List ℕ) where
+  abbrev pub before : Pool
+  before = record { has = from_place input 0; shares = word input 4 }
+  abbrev pub afterwards : Pool
+  afterwards = record { has = from_place answer 0; shares = word answer 4 }
+
+  -- Whoever leaves gets their part of everything, rounded down.
+  abbrev pub Leaves : Type 0
+  Leaves =
+      let m = word input 10 in
+      (m ≤ before.shares) × (0 < before.shares) × (afterwards.shares ≡ before.shares - m)
+      × ((i : ℕ) → from_place answer 5 i ≡ part before m i)
+      × ((i : ℕ) → afterwards.has i ≡ (leave before m).has i)
+
+  -- Whatever the terms answered: one share isn't worth less, and just that has moved.
+  abbrev pub Steps : Type 0
+  Steps =
+      Fair (listed (from_place input 5) 4) before afterwards
+      × ((i : ℕ) → afterwards.has i + from_place answer 5 i + from_place input 19 i ≡ before.has i + from_place input 11 i)
+      × ((i : ℕ) → from_place answer 5 i ≡ from_place input 15 i)
+      × (afterwards.shares + word input 10 ≡ before.shares + word input 23)
+
+  -- The promise.
+  abbrev pub Passes : Type 0
+  Passes =
+      (length input ≡ 192) × (length answer ≡ 72)
+      × ((word input 9 ≡ 0) → Leaves) × (¬ (word input 9 ≡ 0) → Steps)

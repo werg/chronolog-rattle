@@ -1,0 +1,15 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌≤◌
+from Rattle.chronolog.crate.given use input-given
+from Rattle.chronolog.specs use OnlyReads
+from Rattle.std.specs.System.Io use bytes_in
+from native.List use length, take
+from std.Path use ◌≡◌
+
+abbrev pub input {𝓁} : input-given {𝓁, _}
+input = record {
+  loop-done = λ now. (length now.room.now ≡ length now.room.old) × (now.done ≤ length now.room.now) × OnlyReads now.io.now
+      × (bytes_in 0 now.io.now ≡ take now.done now.room.now);
+}

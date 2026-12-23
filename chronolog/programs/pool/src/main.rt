@@ -1,0 +1,99 @@
+//! One act on a pool of four assets, and the pool afterwards. `specs/Promise.antt` says what the bytes mean, and what is promised of them.
+//! Whoever leaves gets their part. Any other act is what a stranger's terms have answered, and passes only if no share is worth less.
+//! If it doesn't pass there is no answer.
+
+#![never_panics]
+#![targets("x86_64-linux")]
+
+mod pool;
+
+use pool::{Ask, Kind, Terms};
+
+/// Terms that were asked elsewhere: what they answered.
+struct Given<'a> {
+    gets: &'a [u64; 4],
+    keeper: &'a [u64; 4],
+    new: u64,
+}
+
+impl Terms for Given<'_> {
+    fn answer(&self, _has: &[u64], _shares: u64, _ask: &Ask, gets: &mut [u64], keeper: &mut [u64]) -> Option<u64> {
+        if gets.len() != 4 || keeper.len() != 4 {
+            return None;
+        }
+        let mut i = 0;
+        while i < 4 {
+            gets[i] = self.gets[i];
+            keeper[i] = self.keeper[i];
+            i += 1;
+        }
+        Some(self.new)
+    }
+}
+
+/// Number `at` of the input's, the lowest byte first.
+#[total]
+fn word(bytes: &[u8; 193], at: usize) -> u64
+    requires { at < 24 }
+    ensures { result ≡ specs.word bytes.now at }
+{
+    let i = 8 * at;
+    let high = bytes[i + 4] as u64 + 256 * (bytes[i + 5] as u64 + 256 * (bytes[i + 6] as u64 + 256 * bytes[i + 7] as u64));
+    let low = bytes[i] as u64 + 256 * (bytes[i + 1] as u64 + 256 * (bytes[i + 2] as u64 + 256 * bytes[i + 3] as u64));
+    low + 4294967296 * high
+}
+
+#[total]
+fn four(bytes: &[u8; 193], at: usize) -> [u64; 4]
+    requires { at ≤ 20 }
+    ensures { result ≡ specs.four bytes.now at }
+{
+    [word(bytes, at), word(bytes, at + 1), word(bytes, at + 2), word(bytes, at + 3)]
+}
+
+/// Numbers as bytes, the lowest first.
+#[total]
+fn written(words: &[u64; 9]) -> [u8; 72]
+    ensures { (k : ℕ) → k < 9 → specs.word result k ≡ specs.at words.now k }
+{
+    let mut bytes = [0u8; 72];
+    let mut i = 0;
+    while i < 72 {
+        bytes[i] = (words[i / 8] >> (8 * (i % 8) as u32) & 255) as u8;
+        i += 1;
+    }
+    bytes
+}
+
+/// What is left in the pool, its shares, and what the asker gets.
+fn act(given: &[u8; 193]) -> Option<[u8; 72]>
+    ensures { (answer : List ℕ) → result ≡ Some answer → specs.Passes (take 192 given.now) answer }
+{
+    let (mut has, shares, list) = (four(given, 0), word(given, 4), four(given, 5));
+    let (kind, m) = (word(given, 9), word(given, 10));
+    let (mut next, mut gets) = ([0; 4], [0; 4]);
+    let left = if kind == 0 {
+        next = has;
+        pool::leave(&mut next, shares, m, &mut gets)?
+    } else {
+        let (puts, its_gets, its_keeper) = (four(given, 11), four(given, 15), four(given, 19));
+        let mut keeper = [0; 4];
+        let terms = Given { gets: &its_gets, keeper: &its_keeper, new: word(given, 23) };
+        let ask = Ask { signer: 0, puts: &puts, burns: m, kind, n: 0 };
+        pool::step(&Kind::List(&list), &terms, &has, shares, &ask, &mut next, &mut gets, &mut keeper)?
+    };
+    Some(written(&[next[0], next[1], next[2], next[3], left, gets[0], gets[1], gets[2], gets[3]]))
+}
+
+fn main() -> u8
+    always io { specs.Own (specs.Answers specs.Passes) io.log }
+{
+    let mut given = [0; 193];
+    let Some(192) = chronolog::input(&mut given) else {
+        return 1;
+    };
+    let Some(answer) = act(&given) else {
+        return 1;
+    };
+    if chronolog::answer(&answer) { 0 } else { 1 }
+}

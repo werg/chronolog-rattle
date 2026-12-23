@@ -1,0 +1,37 @@
+-- What a program says of its calls, if it reads its input to the end and then answers once at most.
+from Prim.Native.Nat use ℕ
+pub from Rattle.std.specs.System.Io use Own
+from Rattle.std.specs.System.Io use Exchange, bytes_in, is_transfer
+from RattleIntegers.Integer use pos
+from RattleLanguage.Options use all
+from native.Bool use leb
+from native.List use get_or
+from std.Bool use Bool, false, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+-- The host refuses a larger read.
+abbrev pub is_read : Exchange → Bool
+is_read call =
+    is_transfer "read" 0 call
+    && elim call.request.arguments as (λ _. Bool) [ [ _, size ] ↦ leb size 1073741824 | _ ↦ false ]
+
+abbrev pub OnlyReads : List Exchange → Type 0
+OnlyReads calls = all is_read calls ≡ true
+
+-- The last read got nothing, and those before it got all of `input`.
+abbrev pub HasRead : List Exchange → (input : List ℕ) → Type 0
+HasRead calls input =
+    (earlier : List Exchange) × (last : Exchange) × (earlier ++ [ last ] ≡ calls) × OnlyReads calls × (last.result ≡ pos 0)
+    × (bytes_in 0 earlier ≡ input)
+
+-- One more call, which hands over these bytes.
+abbrev pub Gives : List ℕ → (before now : List Exchange) → Type 0
+Gives bytes before now = (last : Exchange) × (before ++ [ last ] ≡ now) × (last.request.sent ≡ [ bytes ])
+
+-- It has only read so far, or it has read all of its input and then handed over an answer that keeps the promise.
+abbrev pub Answers : (Promise : (input answer : List ℕ) → Type 0) → List Exchange → Type 0
+Answers Promise calls =
+    OnlyReads calls
+    ⊎ ((reads : List Exchange) × (input answer : List ℕ) × HasRead reads input × Gives answer reads calls × Promise input answer)
