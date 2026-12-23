@@ -123,7 +123,7 @@ from WasmBackend.Proof.Passing use constant_holds, context_is_for_x86, pushes_pa
 from WasmBackend.Proof.Returning use passed_is_small
 from WasmBackend.Proof.Runs use Leads, Passes, leads_done, leads_passes, leads_straight, leads_then
 from WasmBackend.Proof.Kept use Spends
-from WasmBackend.Proof.HostHistory use Seen, calls_pair, heard_after, seen_after
+from WasmBackend.Proof.HostHistory use IsPlaced, Seen, is_sound, calls_pair, heard_after, seen_after
 from WasmBackend.Proof.WordCode use Helps, code_frame, not_zero
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some, some-injective
@@ -221,6 +221,13 @@ mod _ (declarations : Declarations) (is_for_x86 : declarations.target ≡ x86_64
   pointer_value (aggregate c variant fields) word is _ holds =
       absurd (cc only (layout_here raw_pointer _ word is holds, holds.encodes))
   pointer_value _ _ never _ _ = absurd (cc only never)
+
+  -- A value that the module holds is one of its type's.
+  pub sound_value : (v : Value) (word : ℕ) → HoldsHere v (word_bytes word) → is_sound v ≡ true
+  sound_value (int ty n) word holds =
+      let is_layout = layout_here (Ty.int ty) (int ty n) word refl holds in
+      grind_qf only (is_layout, holds.encodes)
+  sound_value _ _ _ = refl
 
   -- No value's own type is a pointer that isn't null.
   never_non_null : (v : Value) (word : ℕ)
@@ -326,7 +333,7 @@ mod _ (h : Host) (wasm : Module) (this : Activation) (helps : Helps h wasm) (sta
       → B.call_word cf stack_limit this.context this.plan t a ≡ some code
       → read this.context locals a ≡ some v
       → (vs : Stack)
-      → (word : ℕ) × (word_of v ≡ some word) × (word < 2 ^ 64)
+      → (word : ℕ) × (word_of v ≡ some word) × (word < 2 ^ 64) × (is_sound v ≡ true)
         × Leads h wasm s vs code s (i64_of word ∷ vs)
   unfolding B.call_word
   pushes_call_word {t = t} {memory = memory} {s = s} st a code v found is_read vs =
@@ -343,6 +350,7 @@ mod _ (h : Host) (wasm : Module) (this : Activation) (helps : Helps h wasm) (sta
           modulus word is_modulus typed small holds in
       let pushed = pushes_passed h wasm this helps st stack_limit passed inside vs in
       (narrowed modulus word, kept, narrowed_small modulus word small,
+        sound_value this.context.declarations (context_is_for_x86 this) (Described this) memory v word holds,
         subst (λ c. Leads h wasm s vs c s (i64_of (narrowed modulus word) ∷ vs)) (some-injective _ _ same)
           (leads_then h wasm pushed (widens own modulus s word vs is_modulus)))
 
@@ -355,23 +363,25 @@ mod _ (h : Host) (wasm : Module) (this : Activation) (helps : Helps h wasm) (sta
       → traverse (read this.context locals) operands ≡ some values
       → (vs : Stack)
       → (words : List ℕ) × (traverse word_of values ≡ some words) × (length words ≡ length operands)
+        × (all is_sound values ≡ true)
         × Leads h wasm s vs (B.all_codes codes) s (reverse_aux (map i64_of words) vs)
   unfolding B.all_codes
   pushes_call_words st [] codes values found are_read vs =
       let same_codes : [] ≡ codes = some-injective _ _ found in
       let same_values : [] ≡ values = some-injective _ _ are_read in
-      ([], rw (← same_values) refl, refl, rw (← same_codes) (leads_done h wasm))
+      ([], rw (← same_values) refl, refl, rw (← same_values) refl, rw (← same_codes) (leads_done h wasm))
   pushes_call_words {t = t} {locals = locals} {s = s} st (a ∷ rest) codes values found are_read vs =
       let (code, is_code, more) = bind_found (B.call_word cf stack_limit this.context this.plan t a) _ found in
       let (others, are_others, same_codes) = bind_found (traverse (B.call_word cf stack_limit this.context this.plan t) rest) _ more in
       let (v, is_v, more_values) = bind_found (read this.context locals a) _ are_read in
       let (vs', are_vs', same_values) = bind_found (traverse (read this.context locals) rest) _ more_values in
-      let (word, kept, _, pushed) = pushes_call_word st a code v is_code is_v vs in
-      let (words, are_words, count, pushed_rest) =
+      let (word, kept, _, is_sound_v, pushed) = pushes_call_word st a code v is_code is_v vs in
+      let (words, are_words, count, are_sound, pushed_rest) =
         pushes_call_words st rest others vs' are_others are_vs' (i64_of word ∷ vs) in
       (word ∷ words,
         rw (← some-injective _ _ same_values, kept, are_words) refl,
         ap suc count,
+        rw (← some-injective _ _ same_values, is_sound_v, are_sound) refl,
         rw (← some-injective _ _ same_codes) (leads_then h wasm pushed pushed_rest))
 
   -- Zeros, pushed in order.
@@ -1051,6 +1061,17 @@ mod _ (h : Host) (wasm : Module) (platform : Platform) (answers : Answers) (this
           subst (λ c. Encodes (Described this) before c (st.bytes a)) is encodes in
         shown.has_bytes a (grind_qf only (any_at (has_byte a) before id block got has_b)) ∙ encodes'.0
 
+    -- They are bytes, at small addresses.
+    places_of : IsPlaced before s.store.memory.bytes
+    places_of id block a got has =
+        let real = (st.frame.is_laid_out.exposed_are_real id block got).1 (grind_qf only has) in
+        let has_b : has_byte a block ≡ true = grind_qf only (real, has) in
+        let somewhere = any_at (has_byte a) before id block got has_b in
+        let same = shown.has_bytes a (grind_qf only somewhere) in
+        let below = st.well_formed.has_bytes a in
+        let (_, small) = st.well_formed.is_mapped a (grind_qf only somewhere) in
+        (rw same below, omega only small)
+
     -- What the host gives back, once MIR has written the reply.
     reply_exit : (filled : List Buffer) (received : List (List ℕ)) (middle : Memory) (result : ℤ)
         (store' : Store)
@@ -1134,7 +1155,7 @@ mod _ (h : Host) (wasm : Module) (platform : Platform) (answers : Answers) (this
       within is_home is_number is_passed read same_t heard =
       let nn = i64_of (number % 2 ^ 64) in
       let read6 = traverse_take (Meaning.read this.context locals) 6 operands values read in
-      let (words, words_are, count, pushed) =
+      let (words, words_are, count, are_sound, pushed) =
         pushes_call_words h wasm this helps stack_limit st (take 6 operands) passed (take 6 values)
           is_passed read6 (nn ∷ vs) in
       let len_passed : length passed ≡ length words =
@@ -1248,7 +1269,7 @@ mod _ (h : Host) (wasm : Module) (platform : Platform) (answers : Answers) (this
                               has_words = words_are; has_bytes = has_bytes_of st; opens = started_p;
                               function = refl; arguments = refl; results = refl;
                               writes = bytes_are; is_exchange = refl; fit = fit; allowed = allowed;
-                              fits_buffers = fits_buffers;
+                              fits_buffers = fits_buffers; places = places_of st; sound = are_sound;
                             })
                             heard) in
                       let replying : (o : Outcome)

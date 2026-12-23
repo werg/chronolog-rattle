@@ -1,0 +1,54 @@
+-- What a program's own claim has to say of its system calls, so that its module keeps a promise
+-- (`Wasm.Promise.Keeps`). `Proof.Answers` shows that this is enough.
+--
+-- A program reads its input from file 0 and writes an answer to file 1, each answer with one call.
+
+from Prim.Native.Nat use ℕ
+from Prim.Native.String use String
+from RattleDenotation.Platform use Exchange
+from RattleGuarantees.Calls use is_named
+from RattleIntegers.Integer use pos
+from Wasm.Promise use Each, are_bytes, first_bytes, most_bytes
+from native.Bool use eqb, leb
+from native.List use drop, get_or, length
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+
+-- The arguments of `read` and `write` are the file and the size.
+abbrev pub concerns : (file : ℕ) → (arguments : List ℕ) → Bool
+concerns file (own ∷ size ∷ []) = eqb own file && leb size most_bytes
+concerns _ _ = false
+
+abbrev pub is_input : Exchange → Bool
+is_input call = is_named "read" call.request.name && concerns 0 call.request.arguments
+
+abbrev pub is_answer : Exchange → Bool
+is_answer call = is_named "write" call.request.name && concerns 1 call.request.arguments
+
+abbrev pub size_asked : Exchange → ℕ
+size_asked call = get_or call.request.arguments 1 0
+
+-- The bytes that a read gets, of those that are left.
+abbrev pub next_for : Exchange → (left : List ℕ) → List ℕ
+next_for call left = first_bytes (size_asked call) left
+
+pub record IsServed (call : Exchange) (left : List ℕ) : Type 0 where
+  pub counts : call.result ≡ pos (length (next_for call left))
+  pub gets : first_bytes (length (next_for call left)) (get_or call.received 0 []) ≡ next_for call left
+
+abbrev pub left_after : Exchange → (left : List ℕ) → List ℕ
+left_after call left = cond (is_input call) (drop (length (next_for call left)) left) left
+
+-- Every read of the input so far got the bytes that came next.
+abbrev pub Served : (left : List ℕ) → List Exchange → Type 0
+Served _ [] = Unit {0}
+Served left (call ∷ later) = (is_input call ≡ true → IsServed call left) × Served (left_after call left) later
+
+abbrev pub given : List Exchange → List (List ℕ)
+given [] = []
+given (call ∷ later) = cond (is_answer call) (get_or call.request.sent 0 [] ∷ given later) (given later)
+
+-- Whatever the input was: if the reads got it, then every answer keeps the promise.
+abbrev pub Told : (P : (input answer : List ℕ) → Type 0) → List Exchange → Type 0
+Told P calls = (input : List ℕ) → are_bytes input ≡ true → Served input calls → Each (P input) (given calls)

@@ -2,7 +2,10 @@
 -- (`Host.HostContract`). So what a program's proof gives for every such host holds of that one.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌, ◌%◌
-from Prim.Native.String use String
+from Prim.Native.Nat use Ordering
+from Prim.Native.String use String, compare
+from RattleGuarantees.Calls use is_named
+from text.TextEquality use path_by_compare
 from RattleCallTable.Linux.External.Signature use Extent
 use RattleCallTable.Linux.External.Signature as Signature
 from RattleDenotation.Platform use Event, Exchange, Footprint, OpenCall, SystemCall
@@ -25,7 +28,7 @@ from WasmBackend.Proof.Alone use exchange_of, send_alone, start_call_alone
 from RattleCallTable.Abi.Sysno use Sysno, number
 from Wasm.Interpreter use Reply
 from Wasm.Memory use page_size
-from Wasm.Promise use answer_to, are_bytes, asked, first_bytes, fresh, refused, has_room, laid_over, least, most_bytes, pages_for, system_request, taken, word_at
+from Wasm.Promise use answer_to, are_bytes, asked, first_bytes, fresh, refused, has_room, laid_over, least, most_bytes, pages_for, request, system_request, taken, word_at
 use Wasm.Promise as Promise
 use Wasm.Memory as WM
 use Wasm.Step as WS
@@ -202,7 +205,7 @@ all_plain : all is_plain allowed ≡ true
 unfolding RattleCallTable.Abi.Sysno.number RattleCallTable.Abi.Sysno.numbers
 all_plain = refl
 
-found_holds : {A : Type 0} (wanted test : A → Bool) (items : List A) (it : A)
+pub found_holds : {A : Type 0} (wanted test : A → Bool) (items : List A) (it : A)
     → find wanted items ≡ some it → all test items ≡ true → test it ≡ true
 found_holds wanted test [] it never _ = absurd (cc only never)
 found_holds wanted test (first ∷ rest) it is holds =
@@ -212,20 +215,29 @@ found_holds wanted test (first ∷ rest) it is holds =
           found_holds wanted test rest it (grind_qf only (is, miss)) (grind_qf only holds)
     ] refl
 
+pub found_is : {A : Type 0} (wanted : A → Bool) (items : List A) (it : A)
+    → find wanted items ≡ some it → wanted it ≡ true
+found_is wanted [] it never = absurd (cc only never)
+found_is wanted (first ∷ rest) it is =
+    elim (wanted first) as (λ b. wanted first ≡ b → wanted it ≡ true) [
+      | true ↦ λ hit. let same : first ≡ it = grind_qf only (is, hit) in rw (← same) hit
+      | false ↦ λ miss. found_is wanted rest it (grind_qf only (is, miss))
+    ] refl
+
 -- ---- A call that starts
 
 was_found : {A : Type 0} {a : A} (found : Option A) → required found ≡ done a → found ≡ some a
 was_found (some _) e = cc only e
 was_found none e = absurd (cc only e)
 
-was_done : {A B : Type 0} {b : B} (first : Result A) {next : A → Result B}
+pub was_done : {A B : Type 0} {b : B} (first : Result A) {next : A → Result B}
     → (first >>= next) ≡ done b
     → (a : A) × (first ≡ done a) × (next a ≡ done b)
 was_done (done a) e = (a, refl, e)
 was_done undefined e = absurd (cc only e)
 was_done impossible e = absurd (cc only e)
 
-pub record Opens (row : SystemCall) (operands : List Value) (junk : ℕ → ℕ) (memory : Memory) (opened : OpenCall)
+pub record Opens (row : SystemCall) (name : String) (operands : List Value) (junk : ℕ → ℕ) (memory : Memory) (opened : OpenCall)
     : Type 0 where
   pub header : Bytes
   pub list : Bytes
@@ -233,10 +245,12 @@ pub record Opens (row : SystemCall) (operands : List Value) (junk : ℕ → ℕ)
   pub is_footprint : row.footprint header list operands ≡ some footprint
   pub sends : send_alone x86_64 junk footprint.sent memory ≡ done opened.request.sent
   pub fills : opened.filled ≡ footprint.filled
+  pub asks : opened.request.arguments ≡ footprint.arguments
+  pub named : opened.request.name ≡ name
 
-opens : (row : SystemCall) (name : String) (operands : List Value) (junk : ℕ → ℕ) (memory : Memory) (opened : OpenCall)
+pub opens : (row : SystemCall) (name : String) (operands : List Value) (junk : ℕ → ℕ) (memory : Memory) (opened : OpenCall)
     → start_call_alone x86_64 (some row) name operands junk memory ≡ done opened
-    → Opens row operands junk memory opened
+    → Opens row name operands junk memory opened
 opens row name operands junk memory opened started =
     let (header, _, e1) = was_done (perform_memory x86_64 (load (row.header operands).start (row.header operands).size 1) tt memory) started in
     let (list, _, e2) = was_done (perform_memory x86_64 (load (row.list header.0 operands).start (row.list header.0 operands).size 1) tt memory) e1 in
@@ -251,22 +265,24 @@ opens row name operands junk memory opened started =
       is_footprint = was_found _ is_footprint;
       sends = rw same is_sent;
       fills = cc only e5;
+      asks = cc only e5;
+      named = cc only e5;
     }
 
 -- ---- The rows of `read` and `write`
 
-abbrev plain_kinds : (transfer : Kind) → List Kind
+abbrev pub plain_kinds : (transfer : Kind) → List Kind
 plain_kinds transfer = narrow ∷ transfer ∷ wide ∷ []
 
-abbrev a_buffer : (reads : Bool) → Kind
+abbrev pub a_buffer : (reads : Bool) → Kind
 a_buffer true = Kind.output (Extent.items 2 1) true
 a_buffer false = Kind.input (Extent.items 2 1) true
 
-abbrev the_sysno : (reads : Bool) → Sysno
+abbrev pub the_sysno : (reads : Bool) → Sysno
 the_sysno true = Sysno.read
 the_sysno false = Sysno.write
 
-abbrev plain_row : (reads : Bool) (name : String) → SystemCall
+abbrev pub plain_row : (reads : Bool) (name : String) → SystemCall
 plain_row reads name =
     let it : Entry = (name, the_sysno reads) in
     let call = call_with (may_take it) Signature.Result.wide (plain_kinds (a_buffer reads)) in
@@ -285,15 +301,16 @@ pub record Plain (reads : Bool) (operands : List Value) (footprint : Footprint) 
   pub size : ℕ
   pub are : operands ≡ [ int u32 (pos file), ptr start, int u64 (pos size) ]
   pub sent : footprint.sent ≡ cond reads [] [ record { start = start; size = size } ]
+  pub arguments : footprint.arguments ≡ [ file, size ]
   pub filled : footprint.filled ≡ cond reads [ record { start = start; size = size } ] []
 
-shows : (reads : Bool) (name : String) (header list : Bytes) (operands : List Value) (footprint : Footprint)
+pub shows : (reads : Bool) (name : String) (header list : Bytes) (operands : List Value) (footprint : Footprint)
     → (plain_row reads name).footprint header list operands ≡ some footprint
     → Plain reads operands footprint
 shows true name header list (int u32 (pos file) ∷ ptr start ∷ int u64 (pos size) ∷ []) footprint is =
-    record { file = file; start = start; size = size; are = refl; sent = grind_qf only is; filled = grind_qf only is }
+    record { file = file; start = start; size = size; are = refl; sent = grind_qf only is; arguments = grind_qf only is; filled = grind_qf only is }
 shows false name header list (int u32 (pos file) ∷ ptr start ∷ int u64 (pos size) ∷ []) footprint is =
-    record { file = file; start = start; size = size; are = refl; sent = grind_qf only is; filled = grind_qf only is }
+    record { file = file; start = start; size = size; are = refl; sent = grind_qf only is; arguments = grind_qf only is; filled = grind_qf only is }
 shows _ _ _ _ _ _ never = absurd (grind_qf only never)
 
 -- ---- The words that the host gets
@@ -314,7 +331,15 @@ placed number (a ∷ b ∷ c ∷ d ∷ []) = record { at_number = refl; at_file 
 placed number (a ∷ b ∷ c ∷ d ∷ e ∷ []) = record { at_number = refl; at_file = refl; at_address = refl; at_size = refl }
 placed number (a ∷ b ∷ c ∷ d ∷ e ∷ f ∷ _) = record { at_number = refl; at_file = refl; at_address = refl; at_size = refl }
 
-asked_is : (input : List ℕ) (history : List WS.Event) (wasm : WM.Memory) (number : ℕ) (words : List ℕ)
+-- What such a call asks of the host.
+pub request_is : (number : ℕ) (words : List ℕ)
+    → request (host_index calls_system) (call_arguments number words)
+      ≡ system_request (number % 2 ^ 64) (get_or words 0 0) (get_or words 1 0) (get_or words 2 0)
+request_is number words =
+    let at = placed number words in
+    rw (at.at_number, at.at_file, at.at_address, at.at_size) refl
+
+pub asked_is : (input : List ℕ) (history : List WS.Event) (wasm : WM.Memory) (number : ℕ) (words : List ℕ)
     → asked input history (host_index calls_system) (call_arguments number words) wasm
       ≡ answer_to input history wasm
           (system_request (number % 2 ^ 64) (get_or words 0 0) (get_or words 1 0) (get_or words 2 0))
@@ -375,7 +400,7 @@ known_entry it row plain is = record {
         absurd (cc only (ap (λ (r : SystemCall). r.exits) same, goes))
     by_going false goes _ = (rw is at (refused_meaning it goes), grind_qf only (plain, goes))
 
-known : (name : String) (n : ℕ) (row : SystemCall)
+pub known : (name : String) (n : ℕ) (row : SystemCall)
     → linux_calls name ≡ some row → call_number name ≡ some n → Known row n
 known name n row listed numbered = by_report (same_name "report" name) refl
   where
@@ -398,9 +423,64 @@ known name n row listed numbered = by_report (same_name "report" name) refl
             subst (Known row) (some-injective _ _ is_number)
               (known_entry it row (found_holds (λ (other : Entry). same_name other.0 name) is_plain allowed it found all_plain) is_row)
 
+-- The two numbers have these names alone.
+abbrev pub the_name : (reads : Bool) → String
+the_name true = "read"
+the_name false = "write"
+
+abbrev is_well_named : Entry → Bool
+is_well_named it =
+    let word = number it.1 % 2 ^ 64 in
+    (not (eqb word 0) || is_named "read" it.0) && (not (eqb word 1) || is_named "write" it.0)
+
+all_well_named : all is_well_named allowed ≡ true
+unfolding RattleCallTable.Abi.Sysno.number RattleCallTable.Abi.Sysno.numbers
+all_well_named = refl
+
+pub same_text : (a b : String) → is_named a b ≡ true → a ≡ b
+same_text a b is = path_by_compare a b (is_equal (compare a b) is)
+  where
+    is_equal : (o : Ordering) → elim o as (λ _. Bool) [ Ordering.eq ↦ true | _ ↦ false ] ≡ true → o ≡ Ordering.eq
+    is_equal Ordering.eq _ = refl
+    is_equal Ordering.lt never = absurd (cc only never)
+    is_equal Ordering.gt never = absurd (cc only never)
+
+pub numbered_name : (reads : Bool) (name : String) (n : ℕ)
+    → call_number name ≡ some n → n % 2 ^ 64 ≡ cond reads 0 1 → the_name reads ≡ name
+numbered_name reads name n numbered is = by_report (same_name "report" name) refl
+  where
+    by_report : (b : Bool) → same_name "report" name ≡ b → the_name reads ≡ name
+    by_report true hit =
+        let is_number : n ≡ report_number = grind_qf only (numbered, hit) in
+        elim reads as (λ r. n % 2 ^ 64 ≡ cond r 0 1 → the_name r ≡ name) [
+          | true ↦ λ never. absurd (omega only (never, is_number))
+          | false ↦ λ never. absurd (omega only (never, is_number))
+        ] is
+    by_report false miss = by_entry (find (λ (it : Entry). same_name it.0 name) allowed) refl
+      where
+        by_entry : (o : Option Entry) → find (λ (it : Entry). same_name it.0 name) allowed ≡ o → the_name reads ≡ name
+        by_entry none missing = absurd (grind_qf only (numbered, miss, missing))
+        by_entry (some it) found =
+            let is_number : some (number it.1) ≡ some n = rw (miss, found) at numbered in
+            let same = some-injective _ _ is_number in
+            let its : is_well_named it ≡ true =
+              found_holds (λ (other : Entry). same_name other.0 name) is_well_named allowed it found all_well_named in
+            let its_name : is_named (the_name reads) it.0 ≡ true =
+              elim reads as (λ r. n % 2 ^ 64 ≡ cond r 0 1 → is_named (the_name r) it.0 ≡ true) [
+                | true ↦ λ zero. grind_qf only (its, same, zero)
+                | false ↦ λ one. grind_qf only (its, same, one)
+              ] is in
+            same_text (the_name reads) it.0 its_name
+            ∙ same_text it.0 name (found_is (λ (other : Entry). same_name other.0 name) allowed it found)
+
+pub named_number : (reads : Bool) (n : ℕ) → call_number (the_name reads) ≡ some n → n % 2 ^ 64 ≡ cond reads 0 1
+unfolding RattleCallTable.Abi.Sysno.number RattleCallTable.Abi.Sysno.numbers
+named_number true n is = ap (λ k. k % 2 ^ 64) (sym (some-injective _ _ is))
+named_number false n is = ap (λ k. k % 2 ^ 64) (sym (some-injective _ _ is))
+
 -- ---- Bytes
 
-first_is_short : (n : ℕ) (bytes : List ℕ) → length (first_bytes n bytes) ≤ n
+pub first_is_short : (n : ℕ) (bytes : List ℕ) → length (first_bytes n bytes) ≤ n
 first_is_short zero _ = omega
 first_is_short (suc _) [] = omega
 first_is_short (suc n) (_ ∷ rest) = omega (first_is_short n rest)
@@ -418,20 +498,20 @@ drop_are_bytes zero _ are = are
 drop_are_bytes (suc _) [] _ = refl
 drop_are_bytes (suc n) (first ∷ rest) are = drop_are_bytes n rest (grind_qf only are)
 
-all_numbers : (size : ℕ) (bytes : Bytes) (junk : ℕ → ℕ) → length (sent_numbers size bytes junk) ≡ size
+pub all_numbers : (size : ℕ) (bytes : Bytes) (junk : ℕ → ℕ) → length (sent_numbers size bytes junk) ≡ size
 all_numbers zero _ _ = refl
 all_numbers (suc size) bytes junk = ap suc (all_numbers size (λ i. bytes (suc i)) λ i. junk (suc i))
 
 -- The words of the operands of such a call.
-words_are : (file size : ℕ) (start : Pointer) (words : List ℕ)
+pub words_are : (file size : ℕ) (start : Pointer) (words : List ℕ)
     → traverse word_of [ int u32 (pos file), ptr start, int u64 (pos size) ] ≡ some words
-    → (get_or words 1 0 ≡ start.address) × (get_or words 2 0 ≡ size % 2 ^ 64)
+    → (get_or words 1 0 ≡ start.address) × (get_or words 2 0 ≡ size % 2 ^ 64) × (get_or words 0 0 ≡ file % 2 ^ 32)
 words_are file size start words are = elim (ltb start.address (2 ^ 64)) as
-      (λ b. ltb start.address (2 ^ 64) ≡ b → (get_or words 1 0 ≡ start.address) × (get_or words 2 0 ≡ size % 2 ^ 64)) [
+      (λ b. ltb start.address (2 ^ 64) ≡ b → (get_or words 1 0 ≡ start.address) × (get_or words 2 0 ≡ size % 2 ^ 64) × (get_or words 0 0 ≡ file % 2 ^ 32)) [
   | true ↦ λ small.
       let same : [ to_bits u32 (pos file), start.address, to_bits u64 (pos size) ] ≡ words =
         some-injective _ _ (rw small at are) in
-      rw (← same) (refl, refl)
+      rw (← same) (refl, refl, refl)
   | false ↦ λ large. absurd (cc only (rw large at are))
 ] refl
 
@@ -481,12 +561,12 @@ mod _ (given : List ℕ) (history : List WS.Event) (wasm : WM.Memory) (name : St
       → row ≡ plain_row true name'
       → leb size most_bytes ≡ true
       → traverse word_of (take 6 operands) ≡ some words
-      → Opens row operands wasm.bytes memory opened
+      → Opens row name operands wasm.bytes memory opened
       → Answers (answer_to given history wasm (Promise.reads address size))
   reads_input memory name' are is_row small has_words opening =
       let plain = shows true name' opening.header opening.list operands opening.footprint
             (subst (λ (r : SystemCall). r.footprint opening.header opening.list operands ≡ some opening.footprint) is_row opening.is_footprint) in
-      let (at_address, at_size) =
+      let (at_address, at_size, _) =
         words_are plain.file plain.size plain.start words
           (subst (λ ops. traverse word_of (take 6 ops) ≡ some words) plain.are has_words) in
       let next = first_bytes size (drop (taken history) given) in
@@ -512,12 +592,12 @@ mod _ (given : List ℕ) (history : List WS.Event) (wasm : WM.Memory) (name : St
       → row ≡ plain_row false name'
       → leb size most_bytes ≡ true
       → traverse word_of (take 6 operands) ≡ some words
-      → Opens row operands wasm.bytes memory opened
+      → Opens row name operands wasm.bytes memory opened
       → Answers (answer_to given history wasm (Promise.gives address size))
   takes_answer memory name' is_row small has_words opening =
       let plain = shows false name' opening.header opening.list operands opening.footprint
             (subst (λ (r : SystemCall). r.footprint opening.header opening.list operands ≡ some opening.footprint) is_row opening.is_footprint) in
-      let (_, at_size) =
+      let (_, at_size, _) =
         words_are plain.file plain.size plain.start words
           (subst (λ ops. traverse word_of (take 6 ops) ≡ some words) plain.are has_words) in
       let is_filled : opened.filled ≡ [] = opening.fills ∙ plain.filled in
@@ -547,7 +627,7 @@ mod _ (given : List ℕ) (history : List WS.Event) (wasm : WM.Memory) (name : St
       → are_bytes given ≡ true
       → Known row n
       → traverse word_of (take 6 operands) ≡ some words
-      → Opens row operands wasm.bytes memory opened
+      → Opens row name operands wasm.bytes memory opened
       → Answers (answer_to given history wasm (system_request (n % 2 ^ 64) file address size))
   answers_call memory are of_row has_words opening = by_exit row.exits refl
     where

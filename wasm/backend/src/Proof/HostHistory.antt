@@ -13,7 +13,7 @@
 -- - `Exited`: a system call that exits ended the program. The host has seen the calls before it,
 --   and was asked for it, from the bytes that MIR made the request from, and gave no reply.
 
-from Prim.Native.Nat use ℕ, ◌^◌
+from Prim.Native.Nat use ℕ, ◌<◌, ◌^◌
 from Prim.Native.String use String
 from RattleDenotation.Platform use
     Event, Exchange, OpenCall, SystemCall, SystemRequest, calls_in, is_refusal, map_refused, replied, requested, spawn_refused
@@ -25,9 +25,9 @@ from RattleTrees.Node use ◌⊕◌
 from RattleTrees.Tree use Tree
 from RattleDenotation.Operations use Call, Op
 from RattleIntegers.Integer use modulo, ℤ
-from RattleLanguage.Options use traverse
-from RattleLanguage.Value use Value, fits
-from RattleMemory.Memory use Memory
+from RattleLanguage.Options use all, traverse
+from RattleLanguage.Value use Value, fits, int
+from RattleMemory.Memory use Block, Memory, has_address
 from RattleLanguage.Target use Target, signed_word, x86_64
 from RattleMemory.Result use done
 use Wasm.Step as WS
@@ -39,10 +39,23 @@ from WasmBackend.Proof.Alone use exchange_of, main_thread, start_call_alone
 from WasmBackend.Proof.Host use HasBytesOf, call_arguments, fits_in, word_of, written_in
 from WasmBackend.Proof.Reaches use Now, Platform, WorldStep, spawn_step, step_trace
 from std.Bool use Bool, cond, false, true
-from native.List use take
+from native.List use get_elem?, take
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- An integer is one of its type's.
+abbrev pub is_sound : Value → Bool
+is_sound (int ty n) = fits ty n
+is_sound _ = true
+
+-- Where MIR's memory has an address, there is a byte at it, and the address is small.
+abbrev pub IsPlaced : Memory → (bytes : ℕ → ℕ) → Type 0
+IsPlaced memory bytes =
+    (id : ℕ) (block : Block) (address : ℕ)
+    → get_elem? memory id ≡ some block
+    → has_address block address ≡ true
+    → (bytes address < 256) × (address < 2 ^ 47)
 
 -- The host's record of a system call that MIR made: by its number and six words, from bytes that
 -- MIR's memory has, answered with `exchange`.
@@ -59,6 +72,8 @@ pub record IsCallOf (platform : Platform) (event : WS.Event) (exchange : Exchang
   pub listed : platform.system_calls name ≡ some row
   pub numbered : call_number name ≡ some number
   pub has_words : traverse word_of (take 6 operands) ≡ some words
+  -- They are of their types.
+  pub sound : all is_sound (take 6 operands) ≡ true
   pub has_bytes : HasBytesOf memory event.sent
   pub opens : start_call_alone platform.target (some row) name operands event.sent.bytes memory ≡ done opened
   pub function : event.function ≡ host_index calls_system
@@ -70,6 +85,8 @@ pub record IsCallOf (platform : Platform) (event : WS.Event) (exchange : Exchang
   pub fit : fits (signed_word x86_64) result ≡ true
   pub allowed : (trace : List Event) → row.allows trace exchange ≡ true
   pub fits_buffers : fits_in opened.filled received ≡ true
+  -- Where MIR's memory has a byte, the module's is one, at an address that a word holds.
+  pub places : IsPlaced memory event.sent.bytes
 
 -- The history, the latest call first, shows the trace's requests and replies, the oldest first.
 pub data Seen (platform : Platform) : List WS.Event → List Event → Type 0 where

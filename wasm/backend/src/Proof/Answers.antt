@@ -1,0 +1,534 @@
+-- What the fixed host's history holds is what the program's calls say: the reads got the input, and the answers are the
+-- same. So a claim that says `Told` of the calls gives the module's promise.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌, ◌%◌
+from Prim.Native.String use String
+from RattleIntegers.Integer use modulo, negsuc, pos, ℤ
+from RattleLanguage.Syntax use IntTy, u32, u64
+from Wasm.Syntax use i64_of
+from RattleLanguage.Target use signed_word, x86_64
+from RattleLanguage.Value use Byte, Pointer, Value, byte, fits, int, ptr, uninit
+from RattleLinux.SystemCalls use linux_calls
+from RattleMemory.Result use Result, done, require, ◌>>=◌
+from WasmBackend.Proof.Asked use first_is_short, same_text, was_done, known, named_number, numbered_name, opens, plain_row, request_is, shows, the_name, words_are
+from WasmBackend.Proof.Alone use send_alone, start_call_alone
+from std.Option use none, some
+from RattleDenotation.Platform use Event, Exchange, SystemCall, SystemRequest, replied, requested
+from RattleLanguage.Options use all, any, traverse
+from RattleLanguage.Bytes use Bytes, Range, from_offset, in_range, overlap, overwrite, range
+from RattleLanguage.MemoryOp use load
+from RattleMachine.World use sent_numbers
+from RattleMemory.Memory use Block, Memory, access, has_address, load_bytes, perform_memory
+from RattleFunction.Proofs.Blocks use PointsInto
+from WasmBackend.Proof.PlatformWorld use access_found
+from RattleGuarantees.Calls use calls_of, is_named
+from Wasm.Promise use
+    Each, answer_to, answers, are_bytes, asked, bytes_from, first_bytes, laid_over, most_bytes, request, system_request,
+    taken, word_at
+use Wasm.Promise as Promise
+from Wasm.Fuel use Asked, no_more, one_more
+use Wasm.Step as WS
+from WasmBackend.Bodies use call_number, calls_system, host_index
+from WasmBackend.Told use Told, concerns, IsServed, Served, given, is_answer, is_input, left_after, next_for, size_asked
+from WasmBackend.Proof.Alone use main_thread
+from WasmBackend.Proof.HostHistory use IsCallOf, Seen, is_sound
+from WasmBackend.Proof.Reaches use Platform
+from native.Bool use eqb
+from std.Logic use inl, inr, ◌⊎◌
+from native.List use drop, get_elem?, get_or, length, take
+from WasmBackend.Proof.Host use word_of, written_in
+from native.Bool use leb
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ---- Lists
+
+calls_added : (trace : List Event) (thread : ℕ) (x : Exchange)
+    → calls_of (trace ++ [ requested thread x.request, replied thread x ]) ≡ calls_of trace ++ [ x ]
+calls_added [] _ _ = refl
+calls_added (requested _ _ ∷ rest) thread x = calls_added rest thread x
+calls_added (replied _ y ∷ rest) thread x = ap (λ l. y ∷ l) (calls_added rest thread x)
+calls_added (Event.map_refused _ ∷ rest) thread x = calls_added rest thread x
+calls_added (Event.spawn_refused _ ∷ rest) thread x = calls_added rest thread x
+
+dropped_twice : (n m : ℕ) (l : List ℕ) → drop n (drop m l) ≡ drop (n + m) l
+dropped_twice n zero l = let same : n ≡ n + zero = omega in ap (λ k. drop k l) same
+dropped_twice zero (suc m) l = let same : suc m ≡ zero + suc m = omega in ap (λ k. drop k l) same
+dropped_twice (suc n) (suc m) [] = let same : suc (n + suc m) ≡ suc n + suc m = omega in ap (λ k. drop {A = ℕ} k []) same
+dropped_twice (suc n) (suc m) (x ∷ rest) =
+    let same : suc (suc n + m) ≡ suc n + suc m = omega in
+    dropped_twice (suc n) m rest ∙ ap (λ k. drop k (x ∷ rest)) same
+
+abbrev after_all : (left : List ℕ) → List Exchange → List ℕ
+after_all left [] = left
+after_all left (call ∷ later) = after_all (left_after call left) later
+
+after_added : (left : List ℕ) (calls : List Exchange) (x : Exchange)
+    → after_all left (calls ++ [ x ]) ≡ left_after x (after_all left calls)
+after_added _ [] _ = refl
+after_added left (call ∷ later) x = after_added (left_after call left) later x
+
+served_added : (left : List ℕ) (calls : List Exchange) (x : Exchange)
+    → Served left calls
+    → (is_input x ≡ true → IsServed x (after_all left calls))
+    → Served left (calls ++ [ x ])
+served_added _ [] _ _ one = (one, tt)
+served_added left (call ∷ later) x (first, rest) one =
+    (first, served_added (left_after call left) later x rest one)
+
+-- An answer more, or none.
+abbrev adds : Exchange → List (List ℕ) → List (List ℕ)
+adds x l = cond (is_answer x) (get_or x.request.sent 0 [] ∷ l) l
+
+mod _ (Q : List ℕ → Type 0) where
+  each_added : (calls : List Exchange) (x : Exchange)
+      → Each Q (given (calls ++ [ x ])) → Each Q (given calls) × Each Q (adds x [])
+  each_added [] x all = (tt, all)
+  each_added (call ∷ later) x all = by (each_added later x) (is_answer call) all
+    where
+      by : (Each Q (given (later ++ [ x ])) → Each Q (given later) × Each Q (adds x []))
+          → (b : Bool)
+          → Each Q (cond b (get_or call.request.sent 0 [] ∷ given (later ++ [ x ])) (given (later ++ [ x ])))
+          → Each Q (cond b (get_or call.request.sent 0 [] ∷ given later) (given later)) × Each Q (adds x [])
+      by next true all = let (earlier, last) = next all.1 in ((all.0, earlier), last)
+      by next false all = next all
+
+-- ---- One call
+
+-- What the host's record of a call and MIR's exchange have in common.
+pub data Matches (input : List ℕ) (history : List WS.Event) (event : WS.Event) (x : Exchange) : Type 0 where
+  got : (address size : ℕ)
+      → request event.function event.arguments ≡ Promise.reads address size
+      → is_input x ≡ true
+      → is_answer x ≡ false
+      → size_asked x ≡ size
+      → word_at event.results 0 ≡ length (first_bytes size (drop (taken history) input))
+      → IsServed x (drop (taken history) input)
+      → Matches input history event x
+  gave : (address size : ℕ)
+      → request event.function event.arguments ≡ Promise.gives address size
+      → is_input x ≡ false
+      → is_answer x ≡ true
+      → get_or x.request.sent 0 [] ≡ bytes_from event.sent.bytes address size
+      → Matches input history event x
+  neither : taken (event ∷ history) ≡ taken history
+      → answers (event ∷ history) ≡ answers history
+      → is_input x ≡ false
+      → is_answer x ≡ false
+      → Matches input history event x
+
+-- `new` begins with `next`, as far as each byte says.
+begins_with : (next new : List ℕ) → length next ≤ length new
+    → ((i : ℕ) → i < length next → get_or new i 0 ≡ get_or next i 0)
+    → first_bytes (length next) new ≡ next
+begins_with [] _ _ _ = refl
+begins_with (_ ∷ _) [] short _ = absurd (omega only short)
+begins_with (a ∷ next) (b ∷ new) short same =
+    let first : b ≡ a = same 0 omega in
+    let rest = begins_with next new (omega only short) (λ i below. same (suc i) (omega only below)) in
+    grind_qf only (first, rest)
+
+mod _ (platform : Platform) (event : WS.Event) (x : Exchange) (c : IsCallOf platform event x)
+    (is_x86 : platform.target ≡ x86_64) (same_calls : platform.system_calls ≡ linux_calls) where
+  -- A `read` or a `write`, as MIR has it and as the host does.
+  record Moves (reads : Bool) : Type 0 where
+    pub file : ℕ
+    pub start : Pointer
+    pub size : ℕ
+    pub at_file : get_or c.words 0 0 ≡ file
+    pub at_address : get_or c.words 1 0 ≡ start.address
+    pub at_size : get_or c.words 2 0 ≡ size
+    pub named : x.request.name ≡ the_name reads
+    pub arguments : x.request.arguments ≡ [ file, size ]
+    pub filled : c.opened.filled ≡ cond reads [ record { start = start; size = size } ] []
+    pub sends : send_alone x86_64 event.sent.bytes (cond reads [] [ record { start = start; size = size } ]) c.memory
+        ≡ done x.request.sent
+    pub row_name : String
+    pub row : c.row ≡ plain_row reads row_name
+
+  started : start_call_alone x86_64 (some c.row) c.name c.operands event.sent.bytes c.memory ≡ done c.opened
+  started = subst (λ tg. start_call_alone tg (some c.row) c.name c.operands event.sent.bytes c.memory ≡ done c.opened)
+      is_x86 c.opens
+
+  same_request : c.opened.request ≡ x.request
+  same_request = ap (λ (e : Exchange). e.request) (sym c.is_exchange)
+
+  moves : (reads : Bool) → c.number % 2 ^ 64 ≡ cond reads 0 1 → Moves reads
+  moves reads is =
+      let listed : linux_calls c.name ≡ some c.row = ap (λ f. f c.name) (sym same_calls) ∙ c.listed in
+      let (row_name, row) = (known c.name c.number c.row listed c.numbered).transfers reads is in
+      let opening = opens c.row c.name c.operands event.sent.bytes c.memory c.opened started in
+      let plain = shows reads row_name opening.header opening.list c.operands opening.footprint
+            (subst (λ (r : SystemCall). r.footprint opening.header opening.list c.operands ≡ some opening.footprint) row
+              opening.is_footprint) in
+      let (at_address, at_size, at_file) = words_are plain.file plain.size plain.start c.words
+            (subst (λ ops. traverse word_of (take 6 ops) ≡ some c.words) plain.are c.has_words) in
+      let sound : all is_sound [ int u32 (pos plain.file), ptr plain.start, int u64 (pos plain.size) ] ≡ true =
+        subst (λ ops. all is_sound (take 6 ops) ≡ true) plain.are c.sound in
+      let file_fits : plain.file < 2 ^ 32 = grind_qf only sound in
+      let size_fits : plain.size < 2 ^ 64 = grind_qf only sound in
+      record {
+        file = plain.file;
+        start = plain.start;
+        size = plain.size;
+        at_file = at_file ∙ omega only file_fits;
+        at_address = at_address;
+        at_size = at_size ∙ omega only size_fits;
+        named = ap (λ (r : SystemRequest). r.name) (sym same_request) ∙ opening.named
+            ∙ sym (numbered_name reads c.name c.number c.numbered is);
+        arguments = ap (λ (r : SystemRequest). r.arguments) (sym same_request) ∙ opening.asks ∙ plain.arguments;
+        filled = opening.fills ∙ plain.filled;
+        sends =
+            subst (λ l. send_alone x86_64 event.sent.bytes l c.memory ≡ done x.request.sent) plain.sent
+              (opening.sends ∙ ap (λ (r : SystemRequest). done r.sent) same_request);
+        row_name = row_name;
+        row = row;
+      }
+
+-- ---- The bytes that a call sends
+
+done-injective : {A : Type 0} (a b : A) → done a ≡ done b → a ≡ b
+done-injective a b is = cc only is
+
+-- An address inside a range that meets no hole is in none.
+no_hole : (inner : Range) (a : ℕ) (holes : List Range) → in_range inner a ≡ true
+    → any (overlap inner) holes ≡ false → any (λ (hole : Range). in_range hole a) holes ≡ false
+no_hole _ _ [] _ _ = refl
+no_hole inner a (hole ∷ rest) inside clear =
+    let later = no_hole inner a rest inside (grind_qf only clear) in
+    let here : in_range hole a ≡ false = grind_qf only (inside, clear) in
+    rw (here, later) refl
+
+-- What a load found, byte by byte.
+record Found (memory : Memory) (start : Pointer) (size : ℕ) (loaded : Bytes) : Type 0 where
+  pub id : ℕ
+  pub block : Block
+  pub listed : get_elem? memory id ≡ some block
+  pub has : (i : ℕ) → i < size → has_address block (start.address + i) ≡ true
+  pub is : (i : ℕ) → i < size → loaded i ≡ block.contents (start.address + i)
+
+found_by : (memory : Memory) (start : Pointer) (size : ℕ) (loaded : Bytes) → 0 < size
+    → load_bytes memory start size 1 ≡ done loaded → Found memory start size loaded
+found_by memory start size loaded positive loads =
+    let (_, _, e1) = was_done (require (eqb (start.address % 1) 0)) loads in
+    let e2 : (access memory start size >>= λ found.
+          done (overwrite (range 0 size) (from_offset start.address found.1.contents) λ _. uninit)) ≡ done loaded =
+      grind_qf only (e1, positive) in
+    let (found, reached, e3) = was_done (access memory start size) e2 in
+    let points : PointsInto memory start size found = access_found reached in
+    let same : overwrite (range 0 size) (from_offset start.address found.1.contents) (λ _. uninit) ≡ loaded = cc only e3 in
+    record {
+      id = found.0;
+      block = found.1;
+      listed = points.1;
+      has = λ i below.
+          let inside : in_range (range start.address size) (start.address + i) ≡ true = grind_qf only below in
+          let clear = no_hole (range start.address size) (start.address + i) found.1.holes inside points.3 in
+          grind_qf only (points.2, below, clear);
+      is = λ i below.
+          let at : overwrite (range 0 size) (from_offset start.address found.1.contents) (λ _. uninit) i
+                ≡ found.1.contents (start.address + i) = grind_qf only below in
+          sym (ap (λ (f : Bytes). f i) same) ∙ at;
+    }
+
+abbrev number_of : Byte → ℕ → ℕ
+number_of (byte n _) _ = n
+number_of uninit junk = junk % 256
+
+sent_are : (size : ℕ) (loaded : Bytes) (junk bytes : ℕ → ℕ) (address : ℕ)
+    → ((i : ℕ) → i < size → number_of (loaded i) (junk i) ≡ bytes (address + i))
+    → sent_numbers size loaded junk ≡ bytes_from bytes address size
+sent_are zero _ _ _ _ _ = refl
+sent_are (suc size) loaded junk bytes address same =
+    let first : number_of (loaded 0) (junk 0) ≡ bytes address =
+      let here : address + 0 ≡ address = omega in same 0 omega ∙ ap bytes here in
+    let rest = sent_are size (λ i. loaded (suc i)) (λ i. junk (suc i)) bytes (address + 1) (λ i below.
+          let there : address + suc i ≡ address + 1 + i = omega in
+          same (suc i) (omega only below) ∙ ap bytes there) in
+    let head : elim (loaded 0) as (λ _. ℕ) [ byte n _ ↦ n | uninit ↦ junk 0 % 256 ] ≡ bytes address =
+      by_byte (loaded 0) (junk 0) ∙ first in
+    rw (head, rest) refl
+  where
+    by_byte : (b : Byte) (j : ℕ) → elim b as (λ _. ℕ) [ byte n _ ↦ n | uninit ↦ j % 256 ] ≡ number_of b j
+    by_byte (byte _ _) _ = refl
+    by_byte uninit _ = refl
+
+-- The number that a call gave back is the word that the host gave, where that is small.
+same_number : (result : ℤ) (n : ℕ) → fits IntTy.i64 result ≡ true → modulo result (2 ^ 64) ≡ n → n ≤ 2 ^ 30
+    → result ≡ pos n
+same_number (pos k) n fit is small =
+    let below : k < 2 ^ 63 = grind_qf only fit in
+    let same : k ≡ n = omega only (below, is) in
+    ap pos same
+same_number (negsuc k) n fit is small =
+    let below : k < 2 ^ 63 = grind_qf only fit in
+    absurd (omega only (below, is, small))
+
+mod _ (platform : Platform) (event : WS.Event) (x : Exchange) (c : IsCallOf platform event x)
+    (is_x86 : platform.target ≡ x86_64) (same_calls : platform.system_calls ≡ linux_calls)
+    (input : List ℕ) (history : List WS.Event)
+    (answer : asked input history event.function event.arguments event.sent
+      ≡ some (record { results = event.results; received = event.received })) where
+  abbrev request_here : Promise.Request
+  request_here =
+      system_request (c.number % 2 ^ 64) (get_or c.words 0 0) (get_or c.words 1 0) (get_or c.words 2 0)
+
+  asks_for : request event.function event.arguments ≡ request_here
+  asks_for = ap (λ f. request f event.arguments) c.function
+      ∙ ap (λ l. request (host_index calls_system) l) c.arguments
+      ∙ request_is c.number c.words
+
+  answered : (r : Promise.Request) → request event.function event.arguments ≡ r
+      → answer_to input history event.sent r ≡ some (record { results = event.results; received = event.received })
+  answered r is = ap (answer_to input history event.sent) (sym is) ∙ answer
+
+  got_input : (m : Moves platform event x c is_x86 same_calls true)
+      → c.number % 2 ^ 64 ≡ 0 → m.file ≡ 0 → leb m.size most_bytes ≡ true
+      → Matches input history event x
+  got_input m is_zero is_input_file small =
+      let to : request event.function event.arguments ≡ Promise.reads m.start.address m.size =
+        grind_qf only (asks_for, is_zero, m.at_file, m.at_address, m.at_size, is_input_file, small) in
+      let left = drop (taken history) input in
+      let next = first_bytes m.size left in
+      let reply = answered _ to in
+      let results_are : [ i64_of (length next) ] ≡ event.results = cc only reply in
+      let word_is : length next ≡ modulo c.result (2 ^ 64) =
+        cc only (results_are ∙ c.results) in
+      let short : length next ≤ 2 ^ 30 =
+        let is_small : m.size ≤ 2 ^ 30 = grind_qf only small in omega only (first_is_short m.size left, is_small) in
+      let count_is : c.result ≡ pos (length next) = same_number c.result (length next) c.fit (sym word_is) short in
+      let new = get_or c.received 0 [] in
+      let result_x : x.result ≡ c.result = ap (λ (e : Exchange). e.result) c.is_exchange in
+      let received_x : x.received ≡ c.received = ap (λ (e : Exchange). e.received) c.is_exchange in
+      let row_allows : (plain_row true m.row_name).allows [] x ≡ true =
+        subst (λ (row : SystemCall). row.allows [] x ≡ true) m.row (c.allowed []) in
+      let enough : length next ≤ length new = grind_qf only (row_allows, result_x, received_x, count_is) in
+      let bytes_are : (a : ℕ) → laid_over event.sent.bytes m.start.address next a
+            ≡ written_in event.sent.bytes [ record { start = m.start; size = m.size } ] c.received a =
+        λ a.
+          let theirs : laid_over event.sent.bytes m.start.address next a ≡ event.received.bytes a = cc only reply in
+          theirs ∙ c.writes a ∙ ap (λ l. written_in event.sent.bytes l c.received a) m.filled in
+      let same_bytes : (i : ℕ) → i < length next → get_or new i 0 ≡ get_or next i 0 =
+        λ i below.
+          let back : m.start.address + i - m.start.address ≡ i = omega in
+          let here = bytes_are (m.start.address + i) in
+          grind_qf only (here, back, below, enough) in
+      let args = m.arguments in
+      got m.start.address m.size to
+        (rw (m.named, args, is_input_file, small) refl)
+        (rw (m.named) refl)
+        (rw args refl)
+        (rw (← results_are) refl)
+        (record {
+          counts = rw args (result_x ∙ count_is);
+          gets = rw (args, received_x) (begins_with next new enough same_bytes);
+        })
+
+  -- The bytes that MIR sends are those that the host reads from the module's memory.
+  sent_is : (start : Pointer) (size : ℕ)
+      → send_alone x86_64 event.sent.bytes [ record { start = start; size = size } ] c.memory ≡ done x.request.sent
+      → get_or x.request.sent 0 [] ≡ bytes_from event.sent.bytes start.address size
+  sent_is start zero sends =
+      let (loaded, _, e) = was_done (perform_memory x86_64 (load start zero 1) tt c.memory) sends in
+      rw (← done-injective _ _ e) refl
+  sent_is start (suc less) sends =
+      let size = suc less in
+      let (loaded, went, e) = was_done (perform_memory x86_64 (load start size 1) tt c.memory) sends in
+      let (bytes, loads, e') = was_done (load_bytes c.memory start size 1) went in
+      let same : bytes ≡ loaded.0 = ap (λ (it : Bytes × Memory). it.0) (done-injective _ _ e') in
+      let there = found_by c.memory start size loaded.0 omega (loads ∙ ap done same) in
+      let each : (i : ℕ) → i < size
+            → number_of (loaded.0 i) (event.sent.bytes (start.address + i)) ≡ event.sent.bytes (start.address + i) =
+        λ i below. by_byte there i below (loaded.0 i) refl in
+      let numbers = sent_are size loaded.0 (λ i. event.sent.bytes (start.address + i)) event.sent.bytes start.address each in
+      rw (← done-injective _ _ e) numbers
+    where
+      by_byte : {loaded : Bytes} (there : Found c.memory start (suc less) loaded) (i : ℕ) → i < suc less
+          → (b : Byte) → loaded i ≡ b
+          → number_of b (event.sent.bytes (start.address + i)) ≡ event.sent.bytes (start.address + i)
+      by_byte there i below (byte n p) is =
+          sym (c.has_bytes there.id there.block (start.address + i) n p there.listed (there.has i below)
+            (sym (there.is i below) ∙ is))
+      by_byte there i below uninit _ =
+          let (small, _) = c.places there.id there.block (start.address + i) there.listed (there.has i below) in
+          omega only small
+
+  gave_answer : (m : Moves platform event x c is_x86 same_calls false)
+      → c.number % 2 ^ 64 ≡ 1 → m.file ≡ 1 → leb m.size most_bytes ≡ true
+      → Matches input history event x
+  gave_answer m is_one is_output small =
+      let to : request event.function event.arguments ≡ Promise.gives m.start.address m.size =
+        grind_qf only (asks_for, is_one, m.at_file, m.at_address, m.at_size, is_output, small) in
+      let args = m.arguments in
+      gave m.start.address m.size to
+        (rw (m.named) refl)
+        (rw (m.named, args, is_output, small) refl)
+        (sent_is m.start m.size m.sends)
+
+  -- A call that is neither, on both sides.
+  is_neither : (eqb (c.number % 2 ^ 64) 0 && eqb (get_or c.words 0 0) 0 && leb (get_or c.words 2 0) most_bytes) ≡ false
+      → (eqb (c.number % 2 ^ 64) 1 && eqb (get_or c.words 0 0) 1 && leb (get_or c.words 2 0) most_bytes) ≡ false
+      → Matches input history event x
+  is_neither no_read no_write =
+      let to : (request event.function event.arguments ≡ Promise.ends)
+            ⊎ (request event.function event.arguments ≡ Promise.refused) =
+        elim (eqb (c.number % 2 ^ 64) 231) as (λ b. eqb (c.number % 2 ^ 64) 231 ≡ b
+            → (request event.function event.arguments ≡ Promise.ends)
+              ⊎ (request event.function event.arguments ≡ Promise.refused)) [
+          | true ↦ λ is. inl (grind_qf only (asks_for, is))
+          | false ↦ λ is. inr (grind_qf only (asks_for, is, no_read, no_write))
+        ] refl in
+      let same_taken : taken (event ∷ history) ≡ taken history =
+        elim to [ inl is ↦ rw is refl | inr is ↦ rw is refl ] in
+      let same_answers : answers (event ∷ history) ≡ answers history =
+        elim to [ inl is ↦ rw is refl | inr is ↦ rw is refl ] in
+      neither same_taken same_answers (not_moved true no_read) (not_moved false no_write)
+    where
+      not_moved : (reads : Bool)
+          → (eqb (c.number % 2 ^ 64) (cond reads 0 1) && eqb (get_or c.words 0 0) (cond reads 0 1)
+              && leb (get_or c.words 2 0) most_bytes) ≡ false
+          → (is_named (the_name reads) x.request.name && concerns (cond reads 0 1) x.request.arguments) ≡ false
+      not_moved reads differs = by _ refl
+        where
+          by : (b : Bool) → (is_named (the_name reads) x.request.name && concerns (cond reads 0 1) x.request.arguments) ≡ b
+              → b ≡ false
+          by false _ = refl
+          by true hits =
+              let is_name : the_name reads ≡ x.request.name = same_text _ _ (grind_qf only hits) in
+              let same_name : x.request.name ≡ c.name =
+                ap (λ (r : SystemRequest). r.name) (sym (same_request platform event x c is_x86 same_calls))
+                ∙ (opens c.row c.name c.operands event.sent.bytes c.memory c.opened
+                    (started platform event x c is_x86 same_calls)).named in
+              let numbered : call_number (the_name reads) ≡ some c.number =
+                ap call_number (is_name ∙ same_name) ∙ c.numbered in
+              let is_number = named_number reads c.number numbered in
+              let m = moves platform event x c is_x86 same_calls reads is_number in
+              let concerned : concerns (cond reads 0 1) [ m.file, m.size ] ≡ true =
+                subst (λ l. concerns (cond reads 0 1) l ≡ true) m.arguments (grind_qf only hits) in
+              absurd (grind_qf only (differs, is_number, m.at_file, m.at_size, concerned))
+
+  pub matches : Matches input history event x
+  matches = by_read _ refl
+    where
+      by_write : (eqb (c.number % 2 ^ 64) 0 && eqb (get_or c.words 0 0) 0 && leb (get_or c.words 2 0) most_bytes) ≡ false
+          → (b : Bool)
+          → (eqb (c.number % 2 ^ 64) 1 && eqb (get_or c.words 0 0) 1 && leb (get_or c.words 2 0) most_bytes) ≡ b
+          → Matches input history event x
+      by_write no_read false no_write = is_neither no_read no_write
+      by_write _ true is =
+          let is_one : c.number % 2 ^ 64 ≡ 1 = grind_qf only is in
+          let m = moves platform event x c is_x86 same_calls false is_one in
+          gave_answer m is_one (grind_qf only (is, m.at_file)) (grind_qf only (is, m.at_size))
+
+      by_read : (b : Bool)
+          → (eqb (c.number % 2 ^ 64) 0 && eqb (get_or c.words 0 0) 0 && leb (get_or c.words 2 0) most_bytes) ≡ b
+          → Matches input history event x
+      by_read false no_read = by_write no_read _ refl
+      by_read true is =
+          let is_zero : c.number % 2 ^ 64 ≡ 0 = grind_qf only is in
+          let m = moves platform event x c is_x86 same_calls true is_zero in
+          got_input m is_zero (grind_qf only (is, m.at_file)) (grind_qf only (is, m.at_size))
+
+-- ---- All of them
+
+pub record Agrees (input : List ℕ) (history : List WS.Event) (calls : List Exchange) : Type 1 where
+  pub served : Served input calls
+  pub is_left : after_all input calls ≡ drop (taken history) input
+  pub same : (Q : List ℕ → Type 0) → Each Q (given calls) → Each Q (answers history)
+
+agrees_after : {input : List ℕ} {history : List WS.Event} {event : WS.Event} {calls : List Exchange} {x : Exchange}
+    → Matches input history event x
+    → Agrees input history calls
+    → Agrees input (event ∷ history) (calls ++ [ x ])
+agrees_after {input} {history} {event} {calls} {x} (got address size is in_ out asks counts served) so_far =
+    let left = drop (taken history) input in
+    let next = first_bytes size left in
+    let now_taken : taken (event ∷ history) ≡ length next + taken history = rw (is, counts) refl in
+    record {
+      served = served_added input calls x so_far.served (λ _. rw so_far.is_left served);
+      is_left =
+          after_added input calls x ∙ rw (so_far.is_left, in_, asks, now_taken) (dropped_twice (length next) (taken history) input);
+      same = λ Q all. rw is (so_far.same Q (each_added Q calls x all).0);
+    }
+agrees_after {input} {history} {event} {calls} {x} (gave address size is in_ out sent) so_far =
+    let now_taken : taken (event ∷ history) ≡ taken history = rw is refl in
+    record {
+      served = served_added input calls x so_far.served (λ never. absurd (cc only (in_, never)));
+      is_left = after_added input calls x ∙ rw (in_, now_taken) so_far.is_left;
+      same = λ Q all.
+          let (earlier, last) = each_added Q calls x all in
+          rw is (subst Q sent (rw out at last).0, so_far.same Q earlier);
+    }
+agrees_after {input} {history} {event} {calls} {x} (neither same_taken same_answers in_ out) so_far =
+    record {
+      served = served_added input calls x so_far.served (λ never. absurd (cc only (in_, never)));
+      is_left = after_added input calls x ∙ rw (in_, same_taken) so_far.is_left;
+      same = λ Q all. rw same_answers (so_far.same Q (each_added Q calls x all).0);
+    }
+
+-- A call of the host's that is none of the system's changes nothing here.
+other_call : (input : List ℕ) (history : List WS.Event) (event : WS.Event)
+    → ¬ (event.function ≡ host_index calls_system)
+    → (taken (event ∷ history) ≡ taken history) × (answers (event ∷ history) ≡ answers history)
+other_call input history event other =
+    by (eqb event.function 2) (eqb event.function 3) (eqb event.function 4) (eqb event.function 5) refl refl refl refl
+  where
+    of_request : (r : Promise.Request) → request event.function event.arguments ≡ r
+        → ((address size : ℕ) → ¬ (r ≡ Promise.reads address size))
+        → ((address size : ℕ) → ¬ (r ≡ Promise.gives address size))
+        → (taken (event ∷ history) ≡ taken history) × (answers (event ∷ history) ≡ answers history)
+    of_request (Promise.reads a n) _ no_read _ = absurd (no_read a n refl)
+    of_request (Promise.gives a n) _ _ no_gift = absurd (no_gift a n refl)
+    of_request (Promise.maps _) is _ _ = rw is (refl, refl)
+    of_request Promise.unmaps is _ _ = rw is (refl, refl)
+    of_request (Promise.moves _ _ _) is _ _ = rw is (refl, refl)
+    of_request Promise.ends is _ _ = rw is (refl, refl)
+    of_request Promise.refused is _ _ = rw is (refl, refl)
+
+    by : (two three four five : Bool)
+        → eqb event.function 2 ≡ two → eqb event.function 3 ≡ three → eqb event.function 4 ≡ four
+        → eqb event.function 5 ≡ five
+        → (taken (event ∷ history) ≡ taken history) × (answers (event ∷ history) ≡ answers history)
+    by true _ _ _ is _ _ _ = absurd (other (grind_qf only is))
+    by false true _ _ a b _ _ =
+        of_request (Promise.maps (word_at event.arguments 0)) (rw (a, b) refl) (λ _ _ never. cc only never) (λ _ _ never. cc only never)
+    by false false true _ a b d _ =
+        of_request Promise.unmaps (rw (a, b, d) refl) (λ _ _ never. cc only never) (λ _ _ never. cc only never)
+    by false false false true a b d e =
+        of_request (Promise.moves (word_at event.arguments 2) (word_at event.arguments 1) (word_at event.arguments 0))
+          (rw (a, b, d, e) refl) (λ _ _ never. cc only never) (λ _ _ never. cc only never)
+    by false false false false a b d e =
+        of_request Promise.ends (rw (a, b, d, e) refl) (λ _ _ never. cc only never) (λ _ _ never. cc only never)
+
+-- What the host's history shows, where all its replies were those of the fixed host.
+pub heard_agrees : (platform : Platform) (input : List ℕ)
+    → platform.target ≡ x86_64 → platform.system_calls ≡ linux_calls
+    → {history : List WS.Event} {trace : List Event}
+    → Seen platform history trace → Asked (asked input) [] history → Agrees input history (calls_of trace)
+heard_agrees platform input is_x86 same_calls Seen.nothing _ = record { served = tt; is_left = refl; same = λ _ all. all }
+heard_agrees platform input is_x86 same_calls (Seen.maps {event = event} {history = history} other seen) (one_more earlier _) =
+    let so_far = heard_agrees platform input is_x86 same_calls seen earlier in
+    let (same_taken, same_answers) = other_call input history event other in
+    record {
+      served = so_far.served;
+      is_left = rw same_taken so_far.is_left;
+      same = λ Q all. rw same_answers (so_far.same Q all);
+    }
+heard_agrees platform input is_x86 same_calls (Seen.calls {event = event} {history = history} {trace = trace} {exchange = x} c seen)
+    (one_more earlier is) =
+    subst⁻¹ (Agrees input (event ∷ history)) (calls_added trace main_thread x)
+      (agrees_after (matches platform event x c is_x86 same_calls input history is)
+        (heard_agrees platform input is_x86 same_calls seen earlier))
+
+-- So a program whose calls say `Told` gives answers that keep the promise.
+pub told_holds : (platform : Platform) (P : (input answer : List ℕ) → Type 0) (input : List ℕ)
+    → platform.target ≡ x86_64 → platform.system_calls ≡ linux_calls
+    → are_bytes input ≡ true
+    → {history : List WS.Event} {trace : List Event}
+    → Seen platform history trace → Asked (asked input) [] history
+    → Told P (calls_of trace)
+    → Each (P input) (answers history)
+told_holds platform P input is_x86 same_calls are seen all_asked told =
+    let agrees = heard_agrees platform input is_x86 same_calls seen all_asked in
+    agrees.same (P input) (told input are agrees.served)

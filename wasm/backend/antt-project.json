@@ -44,7 +44,8 @@
     "X86": "../../rattle/compiler/backend/refinement/model/source/x86",
     "X86User": "../../rattle/compiler/backend/refinement/model/source/x86-user",
     "native": "../../rattle/antt/lib/native",
-    "std": "../../rattle/antt/lib"
+    "std": "../../rattle/antt/lib",
+    "text": "../../rattle/antt/lib/native-text"
   },
   "native-extensions": [
     "nat",
