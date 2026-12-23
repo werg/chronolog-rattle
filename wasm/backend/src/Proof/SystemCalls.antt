@@ -1247,7 +1247,8 @@ mod _ (h : Host) (wasm : Module) (platform : Platform) (answers : Answers) (this
                               result = result; listed = row_p; numbered = is_number;
                               has_words = words_are; has_bytes = has_bytes_of st; opens = started_p;
                               function = refl; arguments = refl; results = refl;
-                              writes = bytes_are; is_exchange = refl;
+                              writes = bytes_are; is_exchange = refl; fit = fit; allowed = allowed;
+                              fits_buffers = fits_buffers;
                             })
                             heard) in
                       let replying : (o : Outcome)

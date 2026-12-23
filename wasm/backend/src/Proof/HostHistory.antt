@@ -26,9 +26,9 @@ from RattleTrees.Tree use Tree
 from RattleDenotation.Operations use Call, Op
 from RattleIntegers.Integer use modulo, ℤ
 from RattleLanguage.Options use traverse
-from RattleLanguage.Value use Value
+from RattleLanguage.Value use Value, fits
 from RattleMemory.Memory use Memory
-from RattleLanguage.Target use Target
+from RattleLanguage.Target use Target, signed_word, x86_64
 from RattleMemory.Result use done
 use Wasm.Step as WS
 from Wasm.Interpreter use Host
@@ -36,7 +36,7 @@ use Wasm.Memory as WM
 from Wasm.Syntax use i64_of
 from WasmBackend.Bodies use call_number, calls_system, host_index
 from WasmBackend.Proof.Alone use exchange_of, main_thread, start_call_alone
-from WasmBackend.Proof.Host use HasBytesOf, call_arguments, word_of, written_in
+from WasmBackend.Proof.Host use HasBytesOf, call_arguments, fits_in, word_of, written_in
 from WasmBackend.Proof.Reaches use Now, Platform, WorldStep, spawn_step, step_trace
 from std.Bool use Bool, cond, false, true
 from native.List use take
@@ -66,6 +66,10 @@ pub record IsCallOf (platform : Platform) (event : WS.Event) (exchange : Exchang
   pub results : event.results ≡ [ i64_of (modulo result (2 ^ 64)) ]
   pub writes : (a : ℕ) → event.received.bytes a ≡ written_in event.sent.bytes opened.filled received a
   pub is_exchange : exchange ≡ exchange_of opened received result
+  -- The reply is one that the system may give.
+  pub fit : fits (signed_word x86_64) result ≡ true
+  pub allowed : (trace : List Event) → row.allows trace exchange ≡ true
+  pub fits_buffers : fits_in opened.filled received ≡ true
 
 -- The history, the latest call first, shows the trace's requests and replies, the oldest first.
 pub data Seen (platform : Platform) : List WS.Event → List Event → Type 0 where

@@ -1,0 +1,79 @@
+-- Tests of `Wasm.Promise`: that `Keeps` says something of a program that reads its input. Were the host unable to hand out
+-- input, or no answer looked at, a wrong module would keep every promise too, and nobody would notice.
+
+from Prim.Native.Nat use ℕ
+from Wasm.Interpreter use Outcome, trapping, out_of_fuel
+from Wasm.Promise use Keeps, answers, first_bytes, runs, taken
+from Wasm.Step use Event
+from Wasm.Syntax use
+    Code, FunctionType, Module, add, binary, bits8, call, const, done, drop, i32, i32_of, i64, i64_of, int, load,
+    local_get, local_set, plain, store, unsigned, ◌then◌, ◌⨾◌
+from std.List use List, [], ◌∷◌
+from std.Path use refl, ◌≡◌
+
+-- The backend's six functions of the host.
+hosts : List FunctionType
+hosts =
+  [ plain, plain,
+    record {
+      parameters = [ int i64, int i64, int i64, int i64, int i64, int i64, int i64 ];
+      results = [ int i64 ];
+    },
+    record { parameters = [ int i64 ]; results = [ int i64 ] },
+    record { parameters = [ int i64, int i64 ]; results = [ int i64 ] },
+    record { parameters = [ int i64, int i64, int i64 ]; results = [ int i64 ] } ]
+
+-- Reads up to one byte to address 16, does `between`, and gives as many bytes from there.
+module_with : (between : Code) → Module
+module_with between = record {
+  imports = hosts;
+  functions = [ record {
+    type = plain;
+    locals = [ int i64 ];
+    body =
+        const (i64_of 0) ⨾ const (i64_of 0) ⨾ const (i64_of 16) ⨾ const (i64_of 1)
+        ⨾ const (i64_of 0) ⨾ const (i64_of 0) ⨾ const (i64_of 0) ⨾ call 2 ⨾ local_set 0
+        ⨾ (between then (const (i64_of 1) ⨾ const (i64_of 1) ⨾ const (i64_of 16) ⨾ local_get 0
+        ⨾ const (i64_of 0) ⨾ const (i64_of 0) ⨾ const (i64_of 0) ⨾ call 2 ⨾ drop ⨾ done));
+  } ];
+  table = [];
+  globals = [];
+  pages = 1;
+  max_pages = 1;
+  data_segments = [];
+}
+
+right : Module
+unfolding module_with hosts
+right = module_with done
+
+-- Adds 1 to the byte before it gives it.
+wrong : Module
+unfolding module_with hosts
+wrong = module_with
+    (const (i32_of 16) ⨾ const (i32_of 16) ⨾ load i32 bits8 unsigned 0 ⨾ const (i32_of 1) ⨾ binary i32 add
+    ⨾ store i32 bits8 0 ⨾ done)
+
+-- The first byte of the input, or nothing if there is none.
+First : (input answer : List ℕ) → Type 0
+First input answer = answer ≡ first_bytes 1 input
+
+history_of : Outcome → List Event
+history_of (Outcome.finished s _) = s.store.history
+history_of (trapping t) = t.history
+history_of (out_of_fuel t) = t.history
+history_of _ = []
+
+-- The right module reads the byte and gives it, and so the promise is of an answer that is there.
+right_reads : taken (history_of (runs right [ 7, 8 ] 100)) ≡ 1
+unfolding Wasm.Interpreter.run Wasm.Interpreter.perform Wasm.Interpreter.compute Wasm.Interpreter.after_call Wasm.Interpreter.after_host Wasm.Interpreter.after_label Wasm.Observed.initial Wasm.Observed.with_segments history_of right wrong module_with hosts First
+right_reads = refl
+
+right_gives : answers (history_of (runs right [ 7, 8 ] 100)) ≡ [ [ 7 ] ]
+unfolding Wasm.Interpreter.run Wasm.Interpreter.perform Wasm.Interpreter.compute Wasm.Interpreter.after_call Wasm.Interpreter.after_host Wasm.Interpreter.after_label Wasm.Observed.initial Wasm.Observed.with_segments history_of right wrong module_with hosts First
+right_gives = refl
+
+-- The wrong one doesn't keep the promise.
+wrong_fails : ¬ Keeps First wrong
+unfolding Wasm.Interpreter.run Wasm.Interpreter.perform Wasm.Interpreter.compute Wasm.Interpreter.after_call Wasm.Interpreter.after_host Wasm.Interpreter.after_label Wasm.Observed.initial Wasm.Observed.with_segments history_of right wrong module_with hosts First
+wrong_fails keeps = cc only (keeps.answered [ 7, 8 ] 100 refl).0

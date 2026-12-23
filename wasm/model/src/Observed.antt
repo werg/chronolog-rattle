@@ -41,13 +41,13 @@ shown _ (trapping _) = [ 1 ]
 shown _ (out_of_fuel _) = [ 2 ]
 shown _ _ = [ 3 ]
 
-pub with_segments : (bytes : ℕ → ℕ) → List Segment → ℕ → ℕ
+unfoldable pub with_segments : (bytes : ℕ → ℕ) → List Segment → ℕ → ℕ
 with_segments bytes [] = bytes
 with_segments bytes (it ∷ rest) = with_segments
   (λ at. cond (leb it.start at && ltb at (it.start + length it.contents))
     (get_or it.contents (at - it.start) 0) (bytes at)) rest
 
-pub initial : Module → Store
+unfoldable pub initial : Module → Store
 initial m = record {
   memory = record { pages = m.pages; bytes = with_segments (λ _. 0) m.data_segments };
   globals = m.globals;
