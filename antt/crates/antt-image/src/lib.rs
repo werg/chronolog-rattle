@@ -42,7 +42,7 @@ fn loaded(options: impl Iterator<Item = OsString>, mut archive: Vec<u8>) -> u8 {
 
 #[unsafe(no_mangle)]
 pub extern "C-unwind" fn check() -> i32 {
-    antt_core::image::check(&ROOM.take()).into()
+    antt_core::image::check(std::env::args_os().skip(1), &ROOM.take()).into()
 }
 
 unsafe extern "C" {

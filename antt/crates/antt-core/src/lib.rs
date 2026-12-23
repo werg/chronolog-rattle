@@ -12,7 +12,6 @@
 
 mod built_in;
 mod direct;
-#[cfg(target_family = "wasm")]
 pub mod image;
 mod files;
 #[cfg(target_family = "wasm")]
@@ -29,6 +28,7 @@ use antt_terms::syntax::{ArenaCapacity, DefId, SCRATCH};
 use antt_terms::trust::TrustedAdmission;
 use antt_terms::{Globals, StackBudget};
 use antt_text::door::{self, Maker, client::Client};
+use antt_text::digest::hash_term;
 use antt_text::names::{one_line, text_name};
 use antt_text::words::in_words;
 use antt_text::{FrontError, FrontErrorKind, Pool, Schedule, Session};
@@ -42,7 +42,8 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::sync::Arc;
 
-const USAGE: &str = "usage: antt-core [--kernel proved|new|both] [-j N] [--step-limit N] [--memory-limit SIZE] [--stack-size SIZE] [--arena-nodes N] [--process-memory SIZE] [--allow-native-ext EXT,…] [--allow-axioms NAME,…] [--show NAME]… [--hashes] INPUT…; \
+const USAGE: &str = "usage: antt-core [--kernel proved|new|both] [-j N] [--step-limit N] [--memory-limit SIZE] [--stack-size SIZE] [--arena-nodes N] [--process-memory SIZE] [--allow-native-ext EXT,…] [--allow-axioms NAME,…] [--offer NAME,…] [--proves NAME=HASH]… [--show NAME]… [--hashes] INPUT…; \
+    with --offer an INPUT after the first may name of earlier ones only these NAMEs, or for a NAME that ends in a dot what stands in that module or below; with --proves the inputs must have a definition NAME whose statement has this content hash; \
     an INPUT is a file X.core.antt, a folder of .oantt files or an archive X.a; exit status 0 checked, 1 refused, 2 called wrongly or a file could not be read, 3 a limit was met";
 
 /// The exit status ([`USAGE`]) and the message.
@@ -95,10 +96,19 @@ struct Asked {
     memory: Option<u64>,
     natives: Option<String>,
     allowed: String,
+    offered: Option<Vec<String>>,
+    proves: Vec<(String, String)>,
     shown: Vec<String>,
     hashes: bool,
     files: Vec<String>,
     busy: Arc<Busy>,
+}
+
+impl Asked {
+    /// The definitions that are shown, or have to state what was asked.
+    fn looked_at(&self) -> impl Iterator<Item = &String> {
+        self.shown.iter().chain(self.proves.iter().map(|it| &it.0))
+    }
 }
 
 /// Kernels beside the two that are built in, by the words that `--kernel` takes for them.
@@ -119,7 +129,7 @@ fn asked_in(
     };
     let mut given = BTreeSet::new();
     while let Some(a) = args.next().map(text).transpose()? {
-        if a.starts_with('-') && a != "--show" && !given.insert(a.clone()) {
+        if a.starts_with('-') && !["--show", "--proves"].contains(&&*a) && !given.insert(a.clone()) {
             return Err((2, format!("{a} is given twice")));
         }
         let mut value = || text(args.next().ok_or((2, format!("{a} takes a value")))?);
@@ -148,6 +158,13 @@ fn asked_in(
             "--process-memory" => it.memory = Some(size(value()?)?),
             "--allow-native-ext" => it.natives = Some(value()?),
             "--allow-axioms" => it.allowed = value()?,
+            "--offer" => it.offered = Some(value()?.split(',').map(str::to_string).collect()),
+            "--proves" => match value()?.rsplit_once('=') {
+                Some((name, hash)) if hash.len() == 64 => {
+                    it.proves.push((name.to_string(), hash.to_string()));
+                }
+                _ => return Err((2, format!("{a} takes NAME=HASH, a hash of 64 digits"))),
+            },
             "--show" => it.shown.push(value()?),
             "--hashes" => it.hashes = true,
             "--help" => return Err((2, USAGE.into())),
@@ -288,6 +305,18 @@ fn text_of(file: &str) -> Result<String, Failed> {
     std::io::read_to_string(files::read(path)?).map_err(|e| files::unread(path, e))
 }
 
+/// Whether input `k`, if it isn't the first, names of earlier ones only what [`Asked::offered`] says.
+fn only_offered(asked: &Asked, all: &All, k: usize) -> Result<(), Failed> {
+    let Some(offered) = asked.offered.as_ref().filter(|_| k > 0) else {
+        return Ok(());
+    };
+    let names = all.not_offered(k, offered);
+    (names.is_empty()).then_some(()).ok_or_else(|| {
+        let names = listed(names);
+        (1, format!("an input names what an earlier one does not offer (--offer): {names}"))
+    })
+}
+
 /// For the words of a refusal alone: a session checks the inputs in order, up to the first fault.
 fn in_order(asked: &Asked, (g, pool, far, proved): Begun) -> Result<(), Failed> {
     // (its helpers have the usual stack)
@@ -362,10 +391,11 @@ fn check(
                 Err(it) => text(&mut g, (&mut all, &mut here), k, it),
             };
             added.ok_or_else(Fell::unread)?;
+            only_offered(asked, &all, k).map_err(Fell::Said)?;
         }
         g.end_group(false);
         let (met, last) = all.check(&how)?;
-        let shown = Vec::from_iter(asked.shown.iter().filter_map(|it| all.definition(&g, it)));
+        let shown = Vec::from_iter(asked.looked_at().filter_map(|it| all.definition(&g, it)));
         let axioms = all.axioms(&shown);
         if tells && *left + met.len() == 0 {
             (all.for_print(&mut g, &mut here, &axioms, &shown)).ok_or_else(Fell::unread)?;
@@ -469,7 +499,8 @@ fn tell(
         listed(g.natives().names()),
         answered.count()
     ))?;
-    for &it in &shown {
+    let is_printed = |it: &&ItemRef| asked.shown.iter().any(|name| name == held.name(**it));
+    for &it in shown.iter().filter(is_printed) {
         let there = census(&proved, [it].into_iter()).without_a_body;
         let text = show((g, held), [it, here(&it)], &there, &how(&unused), &mut cut);
         say(format!("\n{text}"))?;
@@ -484,6 +515,18 @@ fn tell(
     let names = BTreeSet::from_iter(names.map(|it| held.name(it)));
     let not_allowed = Vec::from_iter(names.into_iter().filter(|it| !is_allowed(it)));
     let mut why = Vec::new();
+    for (name, hash) in &asked.proves {
+        let Some(it) = held.definition(g, name) else {
+            why.push(format!("there is no definition {} to prove what was asked", text_name(name)));
+            continue;
+        };
+        let ItemRef::Def(d) = here(&it) else { unreachable!("a definition") };
+        let is = hash_term(g.terms(), g, shown::stated(g, d)).to_hex();
+        if is != *hash {
+            let name = text_name(name);
+            why.push(format!("{name} states something else than was asked: {is}, not {hash}"));
+        }
+    }
     if !absent.is_empty() {
         why.push(format!(
             "the inputs have no definition named {} (--show takes no data type or record)",

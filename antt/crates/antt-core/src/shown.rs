@@ -171,6 +171,15 @@ fn type_of_literals(g: &Globals, ext: ExtIx) -> Option<ItemRef> {
 }
 
 /// The statement of `shown`, all that it mentions, directly or not, and what `shown` with its body rests on.
+/// What a definition states: its type, and of a sealed `A [ψ ↦ u]` the type of a reference, `A`.
+pub fn stated(g: &Globals, d: DefId) -> TmId {
+    let def = g.def(d).expect("looked up");
+    match (def.body, g.terms().get(def.ty)) {
+        (DefBody::Sealed, Tm::SubTy(a, _, _)) => a,
+        _ => def.ty,
+    }
+}
+
 /// `here`: its id in `g`. `there`: the ids of the definitions below it that have no body in the proved kernel's own tables. `cut`: as for [`or_hashes`].
 pub fn show(
     (g, held): (&Globals, &All),
@@ -183,11 +192,7 @@ pub fn show(
         unreachable!("a definition")
     };
     let (def, ts) = (g.def(d).expect("looked up"), g.terms());
-    // (of a sealed `A [ψ ↦ u]`: `A`, the type of a reference)
-    let stated = match (def.body, ts.get(def.ty)) {
-        (DefBody::Sealed, Tm::SubTy(a, _, _)) => a,
-        _ => def.ty,
-    };
+    let stated = stated(g, d);
     let (mut todo, mut met, mut named) = (vec![stated], BTreeSet::new(), Vec::new());
     while let Some(t) = todo.pop() {
         if met.insert(t) {

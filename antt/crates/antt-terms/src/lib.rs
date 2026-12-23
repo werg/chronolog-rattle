@@ -118,10 +118,11 @@ pub fn process_id() -> u32 {
 pub const STACK_BYTES: usize = 1 << 30;
 
 /// On WebAssembly the kernel runs on the module's one stack, whose size the linker sets
-/// (`-z stack-size`, 64 MiB). The kernel starts some calls down that stack, not at its top, so
-/// its budget is the linker's figure less 4 MiB for the frames above it.
+/// (`-z stack-size`, at least 8 MiB). The kernel starts some calls down that stack, not at its
+/// top, so its budget is that less 1 MiB for the frames above it. An engine has a stack of its own beside this one,
+/// which can end sooner, at a depth that differs between engines: Chronolog's deep build puts what lies there into memory.
 #[cfg(target_family = "wasm")]
-pub const STACK_BYTES: usize = 60 << 20;
+pub const STACK_BYTES: usize = 7 << 20;
 
 /// Run `f` on a fresh thread with [`STACK_BYTES`] of stack and return its result. The depth of
 /// recursion follows the depth of the terms given, and Rust cannot grow the main thread's stack,

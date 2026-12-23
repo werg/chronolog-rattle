@@ -12,6 +12,7 @@ mod forged;
 mod honest;
 mod literals;
 mod mixed;
+mod offered;
 mod shown;
 
 use antt_terms::globals::ItemRef;

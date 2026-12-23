@@ -912,7 +912,8 @@ impl Task {
     /// becomes the item's fate rather than the thread's.
     fn run(self, worker: &mut Worker<'_>) -> (usize, Checked) {
         let Task { index, item, pause } = self;
-        if !pause.is_zero() {
+        // (only a pool with helpers pauses, and WebAssembly has none)
+        if !cfg!(target_family = "wasm") && !pause.is_zero() {
             std::thread::sleep(pause);
         }
         let t0 = Instant::now();
