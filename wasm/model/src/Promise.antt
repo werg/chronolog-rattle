@@ -1,0 +1,162 @@
+-- What a module promises of the answers it gives, stated of the module alone.
+--
+-- A module here takes bytes and gives bytes. Its host is fixed: `asked input` below. It hands out the
+-- input, takes answers, gives fresh memory up to a limit, and refuses all else. So this file,
+-- with the model that it rests on, is all that one has to read to know what `Keeps P m` says, however the
+-- module was made and however that was proved.
+--
+-- `P input answer` is the promise. It has to hold of every answer that the module gives, at every moment
+-- of every run, whether the run then ends well, traps, or never ends. Nothing says that there is an
+-- answer: a module that gives none keeps every promise.
+--
+-- The host in JavaScript that this describes is chronolog/host.mjs.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
+from Wasm.Interpreter use Host, Outcome, branching, finished, out_of_fuel, perform, returning, stuck, trapping
+from Wasm.Memory use Memory, page_size
+from Wasm.Observed use initial
+from Wasm.Step use Event, Stack
+from Wasm.Syntax use Module, Value, call, float_of, i32_of, i64_of
+from Wasm.Valid use is_valid
+from native.Bool use eqb, leb, ltb
+from native.List use drop, get_or, length
+from std.Bool use Bool, cond, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- ---- What a module asks for
+
+-- The host's functions, by their numbers, with their arguments. The interpreter has the last one first.
+pub data Request : Type 0 where
+  -- Up to `size` bytes of the input, to `address`.
+  reads : (address size : ℕ) → Request
+  -- The answer, `size` bytes at `address`.
+  gives : (address size : ℕ) → Request
+  -- Fresh pages for `size` bytes.
+  maps : (size : ℕ) → Request
+  unmaps : Request
+  -- Fresh pages for `new_size` bytes, the first `size` of them those at `address`.
+  moves : (address size new_size : ℕ) → Request
+  -- A trap, a panic or an exit, which end the program.
+  ends : Request
+  -- Any other call of Linux's.
+  refused : Request
+
+abbrev pub request : (function : ℕ) → Stack → Request
+request 2 (_ ∷ _ ∷ _ ∷ i64_of size ∷ i64_of address ∷ i64_of file ∷ i64_of number ∷ []) =
+    cond (eqb number 0 && eqb file 0) (reads address size)
+      (cond (eqb number 1 && eqb file 1) (gives address size) (cond (eqb number 231) ends refused))
+request 3 (i64_of size ∷ []) = maps size
+request 4 _ = unmaps
+request 5 (i64_of new_size ∷ i64_of size ∷ i64_of address ∷ []) = moves address size new_size
+request _ _ = ends
+
+-- ---- What the host does
+
+-- The first word of a reply.
+abbrev pub word_in : Stack → ℕ
+word_in (i64_of n ∷ _) = n
+word_in _ = 0
+
+-- How much of the input a program has had, by what it asked before.
+abbrev pub taken : List Event → ℕ
+taken [] = 0
+taken (it ∷ earlier) = elim (request it.function it.arguments) [
+  | reads _ _ ↦ word_in it.results + taken earlier
+  | _ ↦ taken earlier
+]
+
+abbrev pub least : ℕ → ℕ → ℕ
+least a b = cond (leb a b) a b
+
+-- `bytes`, but for those of `new` from `address` on.
+abbrev pub laid_over : (bytes : ℕ → ℕ) (address : ℕ) (new : List ℕ) → ℕ → ℕ
+laid_over bytes address new other =
+    cond (leb address other && ltb other (address + length new)) (get_or new (other - address) 0) (bytes other)
+
+abbrev pub first_bytes : ℕ → List ℕ → List ℕ
+first_bytes zero _ = []
+first_bytes (suc _) [] = []
+first_bytes (suc n) (first ∷ rest) = first ∷ first_bytes n rest
+
+abbrev pub bytes_from : (bytes : ℕ → ℕ) (address count : ℕ) → List ℕ
+bytes_from _ _ zero = []
+bytes_from bytes address (suc count) = bytes address ∷ bytes_from bytes (address + 1) count
+
+-- 64 MiB, on every device.
+abbrev pub most_pages : ℕ
+most_pages = 1024
+
+abbrev pub fresh : Memory → (more : ℕ) → Memory
+fresh memory more = record {
+  pages = memory.pages + more;
+  bytes = λ a. cond (ltb a (memory.pages * page_size)) (memory.bytes a) 0;
+}
+
+abbrev pub reply : ℕ → Memory → Option Wasm.Interpreter.Reply
+reply word memory = some (record { results = [ i64_of word ]; received = memory })
+
+-- The pages that `size` bytes take, and whether the memory has room for them.
+abbrev pub pages_for : (size : ℕ) → ℕ
+pages_for size = (size + (page_size - 1)) / page_size
+
+abbrev pub has_room : Memory → (size : ℕ) → Bool
+has_room memory size = leb 1 memory.pages && leb (memory.pages + pages_for size) most_pages
+
+abbrev pub asked : (input : List ℕ) → Host
+asked input history function arguments memory = elim (request function arguments) [
+  | reads address size ↦
+      let next = first_bytes size (drop (taken history) input) in
+      reply (length next) (record memory { bytes = laid_over memory.bytes address next })
+  | gives _ size ↦ reply size memory
+  | maps size ↦
+      cond (has_room memory size)
+        (reply (memory.pages * page_size) (fresh memory (pages_for size)))
+        (reply 0 memory)
+  | unmaps ↦ reply 0 memory
+  | moves address size new_size ↦
+      let start = memory.pages * page_size in
+      let kept = least size new_size in
+      let grown = fresh memory (pages_for new_size) in
+      cond (has_room memory new_size)
+        (reply start (record grown {
+          bytes = λ a. cond (leb start a && ltb a (start + kept)) (memory.bytes (address + (a - start))) (grown.bytes a);
+        }))
+        (reply 0 memory)
+  | ends ↦ none
+  | refused ↦ reply (2 ^ 64 - 38) memory  -- ENOSYS
+]
+
+-- ---- What the module gives
+
+-- The answers in a history, the latest first.
+abbrev pub answers : List Event → List (List ℕ)
+answers [] = []
+answers (it ∷ earlier) = elim (request it.function it.arguments) [
+  | gives address size ↦ bytes_from it.sent.bytes address size ∷ answers earlier
+  | _ ↦ answers earlier
+]
+
+abbrev pub Each : (List ℕ → Type 0) → List (List ℕ) → Type 0
+Each _ [] = Prim.Unit.Unit {0}
+Each P (first ∷ rest) = P first × Each P rest
+
+-- An outcome that the interpreter has no history for shows a fault in the module, and keeps nothing.
+abbrev pub Answered : (List ℕ → Type 0) → Outcome → Type 0
+Answered P (finished s _) = Each P (answers s.store.history)
+Answered P (branching _ s _) = Each P (answers s.store.history)
+Answered P (returning s _) = Each P (answers s.store.history)
+Answered P (trapping t) = Each P (answers t.history)
+Answered P (out_of_fuel t) = Each P (answers t.history)
+Answered _ stuck = ⊥
+
+-- The module's last function is the one that the host calls. It takes nothing, and gives nothing back.
+abbrev pub runs : Module → (input : List ℕ) (fuel : ℕ) → Outcome
+runs m input fuel =
+    perform (asked input) m fuel (record { store = initial m; locals = [] }) []
+      (call (length m.imports + length m.functions - 1))
+
+pub record Keeps (P : (input answer : List ℕ) → Type 0) (m : Module) : Type 0 where
+  pub valid : is_valid m ≡ true
+  pub answered : (input : List ℕ) (fuel : ℕ) → Answered (P input) (runs m input fuel)

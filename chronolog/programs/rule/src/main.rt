@@ -1,0 +1,275 @@
+//! The evaluator of contracts: a rule is data, and running it is a total function. It follows the Rust one that
+//! is proved in Lean, line by line, so that the two can be compared.
+//!
+//! The input is the length of the rule in four bytes, the highest first, the rule, and the rule's input. Both are
+//! programs, and the second gives a record, whose fields the rule sees. The answer is a value. A rule that
+//! refuses, or anything malformed, ends with status 1 and no answer.
+
+#![targets("x86_64-linux")]
+
+use alloc::boxed::Box;
+use bump::PerThread;
+
+#[global_allocator]
+static HEAP: PerThread = PerThread;
+
+/// The longest input.
+const ROOM: usize = 16384;
+
+pub enum Val { Num(u64), Rec(Vals) }
+pub enum Vals { Nil, Cons(Box<Val>, Box<Vals>) }
+
+pub enum Op { Add, Sub, Mul, Eq, Lt, Le }
+
+pub enum Expr {
+    /// A number.
+    Lit(u64),
+    /// The value bound `i` binders out.
+    Var(u32),
+    /// Bind a value; the body sees it as `Var(0)`.
+    Let(Box<Expr>, Box<Expr>),
+    /// Arithmetic that would leave 0..2^64 refuses. Comparisons give 1 or 0.
+    Bin(Op, Box<Expr>, Box<Expr>),
+    /// Anything but 0 is true.
+    Ite(Box<Expr>, Box<Expr>, Box<Expr>),
+    /// A record of values, and one of its fields.
+    Mk(Box<Exprs>),
+    Get(Box<Expr>, u32),
+    /// Refuse.
+    Fail,
+}
+pub enum Exprs { Nil, Cons(Box<Expr>, Box<Exprs>) }
+
+pub fn copy(v: &Val) -> Val {
+    match v {
+        Val::Num(n) => Val::Num(*n),
+        Val::Rec(vs) => Val::Rec(copies(vs)),
+    }
+}
+pub fn copies(vs: &Vals) -> Vals {
+    match vs {
+        Vals::Nil => Vals::Nil,
+        Vals::Cons(v, rest) => Vals::Cons(Box::new(copy(v)), Box::new(copies(rest))),
+    }
+}
+
+/// The value at place `i`, or none.
+pub fn at(vs: &Vals, i: u32) -> Option<Val> {
+    match vs {
+        Vals::Nil => None,
+        Vals::Cons(v, rest) => if i == 0 { Some(copy(v)) } else { at(rest, i - 1) },
+    }
+}
+
+fn truth(b: bool) -> Val { if b { Val::Num(1) } else { Val::Num(0) } }
+fn number(n: Option<u64>) -> Option<Val> {
+    match n { Some(n) => Some(Val::Num(n)), None => None }
+}
+
+pub fn apply(op: &Op, a: Val, b: Val) -> Option<Val> {
+    match a {
+        Val::Rec(_) => None,
+        Val::Num(x) => match b {
+            Val::Rec(_) => None,
+            Val::Num(y) => match op {
+                Op::Add => number(x.checked_add(y)),
+                Op::Sub => number(x.checked_sub(y)),
+                Op::Mul => number(x.checked_mul(y)),
+                Op::Eq => Some(truth(x == y)),
+                Op::Lt => Some(truth(x < y)),
+                Op::Le => Some(truth(x <= y)),
+            },
+        },
+    }
+}
+
+/// None is a refusal: nothing happens.
+pub fn eval(e: &Expr, env: &Vals) -> Option<Val> {
+    match e {
+        Expr::Lit(n) => Some(Val::Num(*n)),
+        Expr::Var(i) => at(env, *i),
+        Expr::Let(a, b) => match eval(a, env) {
+            None => None,
+            Some(v) => {
+                let inner = Vals::Cons(Box::new(v), Box::new(copies(env)));
+                eval(b, &inner)
+            }
+        },
+        Expr::Bin(op, a, b) => match eval(a, env) {
+            None => None,
+            Some(x) => match eval(b, env) {
+                None => None,
+                Some(y) => apply(op, x, y),
+            },
+        },
+        Expr::Ite(c, a, b) => match eval(c, env) {
+            Some(Val::Num(n)) => if n == 0 { eval(b, env) } else { eval(a, env) },
+            _ => None,
+        },
+        Expr::Mk(es) => match evals(es, env) {
+            None => None,
+            Some(vs) => Some(Val::Rec(vs)),
+        },
+        Expr::Get(r, i) => match eval(r, env) {
+            Some(Val::Rec(vs)) => at(&vs, *i),
+            _ => None,
+        },
+        Expr::Fail => None,
+    }
+}
+pub fn evals(es: &Exprs, env: &Vals) -> Option<Vals> {
+    match es {
+        Exprs::Nil => Some(Vals::Nil),
+        Exprs::Cons(e, rest) => match eval(e, env) {
+            None => None,
+            Some(v) => match evals(rest, env) {
+                None => None,
+                Some(vs) => Some(Vals::Cons(Box::new(v), Box::new(vs))),
+            },
+        },
+    }
+}
+
+// ---- Programs as bytes. The bytes are what is on the log and what is hashed.
+
+/// What was read, and where reading stopped.
+pub struct Read<T> { pub it: T, pub next: usize }
+
+/// `k` more bytes of a number, the highest first.
+pub fn digits(bs: &[u8], i: usize, k: u32, n: u64) -> Option<Read<u64>> {
+    if k == 0 { Some(Read { it: n, next: i }) }
+    else if i < bs.len() { digits(bs, i + 1, k - 1, n << 8 | bs[i] as u64) }
+    else { None }
+}
+
+pub fn op_of(b: u8) -> Option<Op> {
+    match b {
+        0 => Some(Op::Add), 1 => Some(Op::Sub), 2 => Some(Op::Mul),
+        3 => Some(Op::Eq), 4 => Some(Op::Lt), 5 => Some(Op::Le), _ => None,
+    }
+}
+
+/// A program part. `d` bounds how deep it goes, and with it the stack that reading and running need.
+pub fn read(bs: &[u8], i: usize, d: u32) -> Option<Read<Expr>> {
+    if d == 0 { return None; }
+    if i >= bs.len() { return None; }
+    let tag = bs[i];
+    let i = i + 1;
+    if tag == 0 {
+        match digits(bs, i, 8, 0) { None => None, Some(n) => Some(Read { it: Expr::Lit(n.it), next: n.next }) }
+    } else if tag == 1 {
+        if i < bs.len() { Some(Read { it: Expr::Var(bs[i] as u32), next: i + 1 }) } else { None }
+    } else if tag == 2 {
+        match read(bs, i, d - 1) { None => None, Some(a) => match read(bs, a.next, d - 1) { None => None, Some(b) =>
+            Some(Read { it: Expr::Let(Box::new(a.it), Box::new(b.it)), next: b.next }) } }
+    } else if tag == 3 {
+        if i < bs.len() {
+            match op_of(bs[i]) { None => None, Some(op) =>
+                match read(bs, i + 1, d - 1) { None => None, Some(a) => match read(bs, a.next, d - 1) { None => None, Some(b) =>
+                    Some(Read { it: Expr::Bin(op, Box::new(a.it), Box::new(b.it)), next: b.next }) } } }
+        } else { None }
+    } else if tag == 4 {
+        match read(bs, i, d - 1) { None => None, Some(c) => match read(bs, c.next, d - 1) { None => None, Some(a) =>
+            match read(bs, a.next, d - 1) { None => None, Some(b) =>
+                Some(Read { it: Expr::Ite(Box::new(c.it), Box::new(a.it), Box::new(b.it)), next: b.next }) } } }
+    } else if tag == 5 {
+        match reads(bs, i, d - 1) { None => None, Some(es) => Some(Read { it: Expr::Mk(Box::new(es.it)), next: es.next }) }
+    } else if tag == 6 {
+        if i < bs.len() {
+            match read(bs, i + 1, d - 1) { None => None, Some(r) =>
+                Some(Read { it: Expr::Get(Box::new(r.it), bs[i] as u32), next: r.next }) }
+        } else { None }
+    } else if tag == 7 { Some(Read { it: Expr::Fail, next: i }) }
+    else { None }
+}
+pub fn reads(bs: &[u8], i: usize, d: u32) -> Option<Read<Exprs>> {
+    if d == 0 { return None; }
+    if i >= bs.len() { return None; }
+    let more = bs[i];
+    let i = i + 1;
+    if more == 0 { Some(Read { it: Exprs::Nil, next: i }) }
+    else if more == 1 {
+        match read(bs, i, d - 1) { None => None, Some(e) => match reads(bs, e.next, d - 1) { None => None, Some(es) =>
+            Some(Read { it: Exprs::Cons(Box::new(e.it), Box::new(es.it)), next: es.next }) } }
+    } else { None }
+}
+
+/// The program that some bytes are, if they are one and nothing is left over.
+pub fn program(bs: &[u8]) -> Option<Expr> {
+    match read(bs, 0, 64) { None => None, Some(e) => if e.next == bs.len() { Some(e.it) } else { None } }
+}
+
+pub fn run(rule: &[u8], input: &[u8]) -> Option<Val> {
+    match program(rule) {
+        None => None,
+        Some(rule) => match program(input) {
+            None => None,
+            Some(input) => match eval(&input, &Vals::Nil) {
+                Some(Val::Rec(env)) => eval(&rule, &env),
+                _ => None,
+            },
+        },
+    }
+}
+
+/// Writes a value from `at` on, and gives where it ends, or none if it doesn't fit.
+fn write(v: &Val, out: &mut [u8], at: usize) -> Option<usize> {
+    match v {
+        Val::Num(n) => {
+            if out.len() < at + 9 {
+                return None;
+            }
+            out[at] = 0;
+            let mut i = 0;
+            while i < 8 {
+                out[at + 1 + i] = (*n >> (56 - 8 * i as u32)) as u8;
+                i += 1;
+            }
+            Some(at + 9)
+        }
+        Val::Rec(vs) => {
+            if out.len() < at + 1 {
+                return None;
+            }
+            out[at] = 5;
+            write_all(vs, out, at + 1)
+        }
+    }
+}
+fn write_all(vs: &Vals, out: &mut [u8], at: usize) -> Option<usize> {
+    if out.len() < at + 1 {
+        return None;
+    }
+    match vs {
+        Vals::Nil => {
+            out[at] = 0;
+            Some(at + 1)
+        }
+        Vals::Cons(v, rest) => {
+            out[at] = 1;
+            match write(v, out, at + 1) { None => None, Some(next) => write_all(rest, out, next) }
+        }
+    }
+}
+
+#[unconfined]
+fn main() -> u8 {
+    let mut room = [0u8; ROOM];
+    let len = chronolog::input(&mut room);
+    if len < 4 || len == ROOM {
+        return 1;
+    }
+    let size = (room[0] as usize) << 24 | (room[1] as usize) << 16 | (room[2] as usize) << 8 | room[3] as usize;
+    if size > len - 4 {
+        return 1;
+    }
+    let value = match run(&room[4..4 + size], &room[4 + size..len]) {
+        None => return 1,
+        Some(value) => value,
+    };
+    let mut out = [0u8; ROOM];
+    match write(&value, &mut out, 0) {
+        None => 1,
+        Some(end) => if chronolog::answer(&out[..end]) { 0 } else { 1 },
+    }
+}

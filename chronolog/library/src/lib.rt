@@ -1,0 +1,33 @@
+//! How a program on Chronolog meets its host: the host has some bytes for it, and takes some bytes back.
+//!
+//! The two calls are Linux's `read` of file 0 and `write` to file 1, since Rattle's model of the outside is
+//! Linux's. A host starts a fresh module for each input, so a program keeps nothing between two answers.
+
+#[system_call = "read"]
+unsafe fn read(file: u32, buffer: *mut u8, size: usize) -> isize;
+
+#[system_call = "write"]
+unsafe fn write(file: u32, bytes: *const u8, size: usize) -> isize;
+
+/// Fills `room` with the input, and gives the length of what it had. A longer input is cut.
+#[unconfined]
+pub fn input(room: &mut [u8]) -> usize {
+    let mut done = 0;
+    while done < room.len() {
+        let rest = &mut room[done..];
+        let len = rest.len();
+        let got = unsafe { read(0, rest.as_mut_ptr(), len) };
+        if got <= 0 {
+            return done;
+        }
+        done += got as usize;
+    }
+    done
+}
+
+/// Gives the answer, and says whether the host took all of it.
+#[unconfined]
+pub fn answer(bytes: &[u8]) -> bool {
+    let len = bytes.len();
+    unsafe { write(1, bytes.as_ptr(), len) == len as isize }
+}

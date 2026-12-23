@@ -224,6 +224,7 @@ mod _ (files : Files) where
         || spells "alloc" crate_name
         || spells "os" crate_name
         || spells "std" crate_name
+        || spells "chronolog" crate_name
     defined ← lift (defined_in (list_of attributes))
     let here : Item = record parent {
       id = id;

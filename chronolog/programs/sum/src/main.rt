@@ -1,0 +1,41 @@
+//! Reads two numbers of 32 bytes, the highest first, and answers with their sum in 33 bytes.
+//! Any other input is refused: status 1, and no answer.
+
+#![targets("x86_64-linux")]
+
+fn word(bytes: &[u8; 65], at: usize) -> u64 {
+    let mut n: u64 = 0;
+    let mut i = 0;
+    while i < 8 {
+        n = n << 8 | bytes[at + i] as u64;
+        i += 1;
+    }
+    n
+}
+
+fn put(bytes: &mut [u8; 33], at: usize, word: u64) {
+    let mut i = 0;
+    while i < 8 {
+        bytes[at + i] = (word >> (56 - 8 * i as u32)) as u8;
+        i += 1;
+    }
+}
+
+#[unconfined]
+fn main() -> u8 {
+    let mut given = [0u8; 65];
+    if chronolog::input(&mut given) != 64 {
+        return 1;
+    }
+    let (w0, c0) = word(&given, 24).carrying_add(word(&given, 56), false);
+    let (w1, c1) = word(&given, 16).carrying_add(word(&given, 48), c0);
+    let (w2, c2) = word(&given, 8).carrying_add(word(&given, 40), c1);
+    let (w3, c3) = word(&given, 0).carrying_add(word(&given, 32), c2);
+    let mut sum = [0u8; 33];
+    sum[0] = c3 as u8;
+    put(&mut sum, 1, w3);
+    put(&mut sum, 9, w2);
+    put(&mut sum, 17, w1);
+    put(&mut sum, 25, w0);
+    if chronolog::answer(&sum) { 0 } else { 1 }
+}
