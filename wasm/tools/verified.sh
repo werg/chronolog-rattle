@@ -16,7 +16,7 @@
 # `heavy mid 3`; JOBS and JOB_MEMORY go to tools/wasm.sh. Needs bazel, and python3 for the aquery.
 set -euo pipefail
 here=$(cd "$(dirname "$(realpath "$0")")/.." && pwd)
-R=${RATTLE:-$(cd "$here/.." && pwd)/ext/rattle/rattle}
+R=${RATTLE:-$(cd "$here/.." && pwd)/rattle}
 R=$(realpath "$R")
 module=$here/out/verified/module
 mkdir -p "$module"

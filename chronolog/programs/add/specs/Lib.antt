@@ -1,0 +1,6 @@
+from RattleGenerated.Prelude use List, [], ℕ, ◌*◌, ◌+◌, ◌^◌, ◌∷◌
+
+-- The number that words of 64 bits stand for, the lowest first.
+abbrev pub value : List ℕ → ℕ
+value [] = 0
+value (word ∷ rest) = word + 2 ^ 64 * value rest

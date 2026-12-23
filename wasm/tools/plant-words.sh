@@ -3,7 +3,7 @@
 # the word theorem (backend/src/Proof/WordCode.antt) against it. The unchanged copy must pass first.
 # It needs about 4 GiB.
 cd "$(dirname "$(realpath "$0")")/.."; base=out/planted
-R=${RATTLE:-$(cd .. && pwd)/ext/rattle/rattle}
+R=${RATTLE:-$(cd .. && pwd)/rattle}
 rm -rf $base; mkdir -p $base; cp -r backend $base/backend
 python3 - <<'X'
 import json, os; p='out/planted/backend/antt-project.json'; d=json.load(open(p))

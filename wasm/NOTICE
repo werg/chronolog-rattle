@@ -10,7 +10,7 @@ Rattle (https://github.com/anthropics/rattle), commit 3237c1496
 Apache-2.0. Copyright 2026 Anthropic PBC.
 
 The build reads Rattle's libraries, proofs and tools from a checkout of Rattle beside this repository
-(../ext/rattle/rattle). Those are not copied here. The files below are, in whole or in part, and each
+(../rattle). Those are not copied here. The files below are, in whole or in part, and each
 says so in its header and says what it changed.
 
 Copied, unchanged or nearly:

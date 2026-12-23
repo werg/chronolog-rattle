@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { homedir } from 'node:os';
 
 const root = new URL('..', import.meta.url).pathname;
-const antt = process.env.ANTT ?? `${homedir()}/Code/ext/rattle/rattle/build/cargo/release/antt`;
+const antt = process.env.ANTT ?? `${homedir()}/Code/rattle/build/cargo/release/antt`;
 const printed = execFileSync(antt, ['nf', '--whole', '--memory-limit', '3GiB', 'src/Example.antt', 'results'], {
   cwd: `${root}compiler`, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
   env: { ...process.env, ANTT_CACHE_DIR: `${root}.cache` } });

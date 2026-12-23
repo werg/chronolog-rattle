@@ -28,7 +28,7 @@ it for anything that matters.
 ## Building and checking
 
 You need Linux on x86-64, Node 24, Python 3, and Rattle at commit `3237c1496`, built as its README says,
-in `../ext/rattle/rattle` beside this repository (or set `RATTLE` to its path, and `ANTT` to an `antt`
+in `../rattle` beside this repository (or set `RATTLE` to its path, and `ANTT` to an `antt`
 executable). This repository only reads the checkout. These go in `ext/`, which git ignores:
 
 - `ext/wabt/wabt-1.0.42`, `ext/wasmtime/wasmtime-v52.0.0-x86_64-linux` and, for the official tests,

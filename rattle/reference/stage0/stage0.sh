@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # stage0.sh --unproved CRATES OUTPUT: compiles crates to an executable, with nothing but antt.
+# With BACKEND=wasm it makes a WebAssembly module instead, by the backend in ../../../wasm.
 #
 # Each line of the file CRATES has a crate's name, its root file and the earlier crates that it uses.
 # The first is core, and the last has main. antt reads no files, and frees no memory while it
@@ -18,6 +19,7 @@ if [ "${1:-}" != --unproved ]; then
 fi
 shift
 
+case ${BACKEND:=x86_64} in x86_64 | wasm) ;; *) echo "error: there is no backend $BACKEND" >&2; exit 2;; esac
 here=$(dirname "$(realpath "$0")") manifest=$(realpath "$1") output=$(realpath "$2")
 rm -f "$output"
 for list in ${SKIPPED:-} ${UNCOMPILED:-}; do [ -f "$list" ] || { echo "error: there is no file $list" >&2; exit 2; }; done
@@ -29,12 +31,15 @@ sed "s|: \"\\([.m]\\)|: \"$here/../\\1|; s|\"RattleReference\"|\"Build\"|
   s|\"mounts\": {|& \"RattleReference\": \"$here/..\", \"RattleStage0\": \"$here\",\
  \"RattleMini\": \"$here/../../bootstrap/backend\", \"RattleMiniProof\": \"$here/../../bootstrap/proof\",\
  $(for it in link linux object; do printf '"Rattle.%s": "%s",' $it "$here/../../build/mounts/$it"; done)|" "$here/../antt-project.json" > antt-project.json
+wasm=$here/../../../wasm
+[ "$BACKEND" != wasm ] || python3 -I "$wasm/tools/mounts.py" "$wasm/backend" antt-project.json
 touch src/Lib.antt
 export imports=$here/imports
 source "$here/../../bootstrap/modules.sh"
 
 # The backend's proof comes first, so that a broken one doesn't wait for the front end.
-"$ANTT" check --step-limit 400000000000 --memory-limit 256GiB "$here/../../bootstrap/proof/src/Theorem.antt" > proof.log 2>&1 ||
+[ "$BACKEND" = wasm ] ||
+  "$ANTT" check --step-limit 400000000000 --memory-limit 256GiB "$here/../../bootstrap/proof/src/Theorem.antt" > proof.log 2>&1 ||
   { cat proof.log >&2; exit 1; }
 
 # Writes "104 ∷ 105 ∷" as 'text "hi" ++', which antt checks and loads several times faster.
@@ -193,7 +198,14 @@ echo "program_of $limits BuiltIn Definers $(cat Main) (λ id. $(search 0 $((${#c
 { grep -oh 'of_static record {id = [0-9]*' src/Mir*.antt || [ $? = 1 ]; } |
   awk '{ print NR * 7919 % 10007, $NF }' | sort -n | cut -d' ' -f2 > statics
 
-"$here/../../bootstrap/assemble.sh" made
+if [ "$BACKEND" = wasm ]; then
+  # RattleStage0's entry_id.
+  python3 -I -c 'print(2 ** 255)' > main
+  "$wasm/tools/module.sh" made
+  sed 's/^(/function_item (/' own_stubs > stubs
+else
+  "$here/../../bootstrap/assemble.sh" made
+fi
 
 # The functions that weren't compiled. One whose MIR faults would leave the theorem with nothing to say.
 rm -f Uncompiled

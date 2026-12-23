@@ -6,7 +6,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 
 const [first, count] = process.argv.slice(2).map(Number);
 const root = new URL('..', import.meta.url).pathname;
-const rattle = process.env.RATTLE ?? `${root}../ext/rattle/rattle`;
+const rattle = process.env.RATTLE ?? `${root}../rattle`;
 const antt = process.env.ANTT ?? `${rattle}/build/cargo/release/antt`;
 const CALLS = 6;
 const IMPORTS = 2; // functions of the host's, which come first

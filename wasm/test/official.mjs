@@ -7,7 +7,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 
 const root = new URL('..', import.meta.url).pathname;
-const rattle = process.env.RATTLE ?? `${root}../ext/rattle/rattle`;
+const rattle = process.env.RATTLE ?? `${root}../rattle`;
 const antt = process.env.ANTT ?? `${rattle}/build/cargo/release/antt`;
 const lib = `${rattle}/antt/lib`;
 const wast2json = `${root}ext/wabt/wabt-1.0.42/bin/wast2json`;

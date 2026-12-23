@@ -10,7 +10,7 @@
 set -euo pipefail
 shopt -s inherit_errexit
 here=$(cd "$(dirname "$(realpath "$0")")/.." && pwd)
-R=${RATTLE:-$(cd "$here/.." && pwd)/ext/rattle/rattle}
+R=${RATTLE:-$(cd "$here/.." && pwd)/rattle}
 name=$1 file=$(realpath "$2")
 out=$here/out/wasm/$name
 export JOBS=${JOBS:-2} JOB_MEMORY=${JOB_MEMORY:-3} ANTT=${ANTT:-$R/build/cargo/release/antt}
@@ -109,55 +109,7 @@ export ANTT_CACHE_DIR=$out/cache
 nice -n 15 "$ANTT" check -j "$JOBS" --memory-limit "${JOB_MEMORY}GiB" src/Checked.antt > check.log 2>&1 ||
   { tail -40 check.log >&2; exit 1; }
 
-step "survey"
-{ cat "$R/bootstrap/imports"; echo 'from WasmBackend.Program use Layout, bytes_in_pieces'; } > imports
-export imports=$out/imports
-source "$R/bootstrap/modules.sh"
-survey() {
-  echo "$2" | evaluate "$1" 'List String' "${@:3}"
-  tr ';' '\n' < "$1" | grep -oE '(needs|code|stub|missing|constant|data|zeros|local) [^"]*[^" ]' > "$1.lines" || [ $? = 1 ]
-}
-survey_batch() { survey "Survey$1" "survey Whole [ $(paste -sd, "$1") ]" Whole; }
-export -f survey survey_batch
-survey SurveyMain "first_need Whole" Whole
-[ ! -s statics ] || sed 's/^/needs static_item /' statics > SurveyStatics.lines
-: > seen
-for ((round = 1000; ; round++)); do
-  sed -n 's/^needs //p' Survey*.lines | sort -u | comm -23 - seen > new
-  [ -s new ] || break
-  count=$(wc -l < new)
-  step "survey of $count items"
-  sort -o seen seen new
-  lines=$(((count + JOBS - 1) / JOBS))
-  split --lines=$((lines < 40 ? 40 : lines > 300 ? 300 : lines)) new "_${round}_"
-  printf '%s\n' "_${round}_"* | each survey_batch
-done
-cat Survey*.lines | grep -v '^needs' | sort -u | sort -s -k2,2n > items
-if grep '^missing' items | cut -d' ' -f6- | sed 's/^/error: the program needs, and has no MIR or layout for, /' | grep . >&2; then exit 1; fi
-if cut -d' ' -f2 items | uniq -d | sed 's/^/error: two items have the hash /' | grep . >&2; then exit 1; fi
-grep '^stub' items | cut -d' ' -f6- > stubs || :
-
 step "module"
-first="function_item (callee $main C.no_args)"
-grep -E '^(code|stub) ' items | cut -d' ' -f6- | grep -vxF "$first" | sed 's/^function_item //' > callees || :
-grep -E '^(data|constant|zeros|local) ' items | cut -d' ' -f6- > datums || :
-term() {
-  printf 'record { callees = (callee %s C.no_args) ∷ ' "$main"
-  while read -r it; do printf '(%s) ∷ ' "$it"; done < callees
-  printf '[]; datums = '
-  while read -r it; do printf '(%s) ∷ ' "$it"; done < datums
-  printf '[]; statics = '
-  while read -r it; do printf '%s ∷ ' "$it"; done < statics
-  printf '[] }'
-}
-{ echo "(callee $main C.no_args)"; sed 's/^/(/; s/$/)/' callees; } > callees_all
-term | define Laid Layout
-# In pieces, which print without nesting too deep.
-echo 'bytes_in_pieces Whole Laid' | evaluate Bytes 'List (List ℕ)' Whole Laid
-python3 "$here/tools/bytes.py" Bytes "$name.wasm"
-# A function that this backend can't compile only overflows: its body calls the host's first function.
-# Function 9 is the first own one, after the host's six and the three helpers, the first line of callees_all.
-"$here/ext/wabt/wabt-1.0.42/bin/wasm2wat" "$name.wasm" |
-  awk '/^  \(func \(;/ { f = $2; next } /^  \(/ { f = ""; next } f != "" { gsub(/ /, ""); body[f] = body[f] $0 } END { for (f in body) if (body[f] == "call0unreachable)") print f }' |
-  tr -d '(;)' | sort -n | while read -r f; do sed -n "$((f - 8))p" callees_all; done > own_stubs
+echo "$main" > main
+"$here/tools/module.sh" "$out/$name.wasm"
 step "$(wc -c < "$name.wasm") bytes in $out/$name.wasm; $(wc -l < own_stubs) functions are stubs, listed in $out/own_stubs"

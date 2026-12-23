@@ -1,10 +1,10 @@
 {
   "name": "Wasm",
   "mounts": {
-    "native": "../../ext/rattle/rattle/antt/lib/native",
-    "std": "../../ext/rattle/rattle/antt/lib",
-    "RattleIeee": "../../ext/rattle/rattle/logic/semantics/ieee",
-    "RattleIntegers": "../../ext/rattle/rattle/logic/semantics/integers"
+    "native": "../../rattle/antt/lib/native",
+    "std": "../../rattle/antt/lib",
+    "RattleIeee": "../../rattle/logic/semantics/ieee",
+    "RattleIntegers": "../../rattle/logic/semantics/integers"
   },
   "native-extensions": [
     "nat"

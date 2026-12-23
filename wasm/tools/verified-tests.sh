@@ -13,7 +13,7 @@
 # Run it through `heavy mid 4`; JOBS and JOB_MEMORY go to tools/wasm.sh. Needs bazel, and python3.
 set -uo pipefail
 here=$(cd "$(dirname "$(realpath "$0")")/.." && pwd)
-R=${RATTLE:-$(cd "$here/.." && pwd)/ext/rattle/rattle}
+R=${RATTLE:-$(cd "$here/.." && pwd)/rattle}
 R=$(realpath "$R")
 export RATTLE=$R
 verify_only=; [ "${1:-}" = --verify-only ] && { verify_only=1; shift; }
