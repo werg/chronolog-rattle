@@ -1,6 +1,7 @@
 #!/bin/bash
 # run.sh LIBRARY.a IMAGE.wasm...: the images hold the library. Each has to give the native checker's verdict on small proofs that nest up to
 # 100,000 deep, and on 60 files with one bit changed, or none (status 3). It may never pass what the native checker does not.
+# A metered image has to use the same fuel each time, to end with that much, and to give no verdict with one less.
 set -uo pipefail
 here=$(cd "$(dirname "$(realpath "$0")")" && pwd); fork=$(cd "$here/../.." && pwd)
 antt=$("$fork/chronolog/antt.sh") || exit 1
@@ -28,6 +29,14 @@ for image in "$@"; do
     [ $got = $want ] || [ $got = 3 ] || { echo "$name: status $got, but $want of the native checker"; failed=1; }
     [ $got != 3 ] || echo "$name: no verdict: $(grep -v '^ \|^$' "$at/out" | tail -2 | head -1 | cut -c1-150)"
   done
+  check() { FUEL=$1 node "$fork/chronolog/check-over.mjs" "$image" "$at/con-3000.a" --proves "Sub.deep=${hash[con-3000]}" 2>&1 || :; }
+  used=$(check $((2 ** 60)) | sed -n 's/.*; fuel \([0-9]*\)$/\1/p')
+  if [ -n "$used" ]; then
+    check "$used" | grep -q "^status 0;.*; fuel $used$" || { echo "with its own fuel, $used, con-3000 does not pass"; failed=1; }
+    for less in $((used - 1)) $((used / 2)); do
+      check "$less" | grep -q '^status 3;' || { echo "with fuel $less in place of $used con-3000 has a verdict"; failed=1; }
+    done
+  fi
   echo "$image: ${n[0]} passed, ${n[1]} refused, ${n[3]} without a verdict"
 done
 exit $failed
