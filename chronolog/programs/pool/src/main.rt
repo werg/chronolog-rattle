@@ -18,6 +18,11 @@ struct Given<'a> {
 }
 
 impl Terms for Given<'_> {
+    ghost answers = {
+        λ it gets keeper new.
+          ((i : ℕ) → specs.at gets i ≡ specs.at it.gets.now i) × ((i : ℕ) → specs.at keeper i ≡ specs.at it.keeper.now i) × (new ≡ it.new)
+    };
+
     fn answer(&self, _has: &[u64], _shares: u64, _ask: &Ask, gets: &mut [u64], keeper: &mut [u64]) -> Option<u64> {
         if gets.len() != 4 || keeper.len() != 4 {
             return None;
@@ -60,15 +65,19 @@ fn written(words: &[u64; 9]) -> [u8; 72]
     let mut bytes = [0u8; 72];
     let mut i = 0;
     while i < 72 {
-        bytes[i] = (words[i / 8] >> (8 * (i % 8) as u32) & 255) as u8;
+        bytes[i] = ((words[i / 8] >> (8 * (i % 8) as u32)) % 256) as u8;
         i += 1;
     }
     bytes
 }
 
-/// What is left in the pool, its shares, and what the asker gets.
+/// What is left in the pool, its shares, and what the asker gets. Whoever wants to leave is refused only if they ask for more shares than there are.
 fn act(given: &[u8; 193]) -> Option<[u8; 72]>
-    ensures { (answer : List ℕ) → result ≡ Some answer → specs.Passes (take 192 given.now) answer }
+    ensures passes { (answer : List ℕ) → result ≡ Some answer → specs.Passes (take 192 given.now) answer }
+    ensures lets_go {
+        result ≡ None → specs.word given.now 9 ≡ 0
+          → (specs.word given.now 4 < specs.word given.now 10) ⊎ (specs.word given.now 4 ≡ 0)
+    }
 {
     let (mut has, shares, list) = (four(given, 0), word(given, 4), four(given, 5));
     let (kind, m) = (word(given, 9), word(given, 10));

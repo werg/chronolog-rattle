@@ -19,9 +19,12 @@ pub enum Kind<'a> {
 }
 
 /// Anybody's terms. They fill in what the asker gets and what the pool's keeper gets, and answer with the new shares, or refuse.
+/// `answers` is what whoever wrote them wants to say of that. It may say nothing, and `step` holds anyway.
 pub trait Terms {
+    ghost answers: { Self → (gets keeper : List ℕ) → (new : ℕ) → Type 0 };
+
     fn answer(&self, has: &[u64], shares: u64, ask: &Ask, gets: &mut [u64], keeper: &mut [u64]) -> Option<u64>
-        ensures same_length { length gets.new ≡ length gets.old × length keeper.new ≡ length keeper.old };
+        ensures answered { (new : ℕ) → result ≡ Some new → answers self.now gets.new keeper.new new };
 }
 
 /// `a * m` for up to 192 bits: the upper part, and the lower 64 bits.
@@ -131,7 +134,7 @@ fn after(has: &[u64], puts: &[u64], gets: &[u64], keeper: &[u64], next: &mut [u6
     true
 }
 
-/// One step. Whatever the terms answer, no share is worth less afterwards, and just what was answered has moved.
+/// One step. Whatever the terms answer, no share is worth less afterwards, and just what they answered has moved.
 /// It gives the pool's shares after the step, and fills in what the pool has, what the asker gets and what the keeper gets.
 pub fn step<T: Terms>(
     kind: &Kind, terms: &T, has: &[u64], shares: u64, ask: &Ask, next: &mut [u64], gets: &mut [u64], keeper: &mut [u64],
@@ -141,7 +144,7 @@ pub fn step<T: Terms>(
           → specs.Fair (specs.meant kind.now) (specs.pool has.now shares) (specs.pool next.new left)
           × ((i : ℕ) → specs.at next.new i + specs.at gets.new i + specs.at keeper.new i ≡ specs.at has.now i + specs.at ask.now.puts.now i)
           × (ask.now.burns ≤ shares)
-          × ((new : ℕ) × (left + ask.now.burns ≡ shares + new))
+          × ((new : ℕ) × (left + ask.now.burns ≡ shares + new) × T-Terms.answers terms.now gets.new keeper.new new)
     }
 {
     let new = terms.answer(has, shares, ask, gets, keeper)?;

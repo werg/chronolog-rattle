@@ -1,0 +1,162 @@
+-- The goals of `pool.rt` that the tactic leaves: what a loop has done for the places before `i`, and then for all.
+from RattleGenerated.Prelude use ThisTarget
+mod Pool {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+use Rattle.pool.crate.needs {𝓁} as needs
+from Rattle.pool.crate.proofs.Numbers use is_at, nothing_at, put_at, put_beside
+from Rattle.pool.specs use Fair, at, listed, meant, part, pool, worth
+from Rattle.pool.specs.Law use each_is_fair, worth_times
+from RattleGenerated.Prelude use List, leb, true
+from native.List use length
+from native.Nat use mul_comm
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- With a price list: what both sides count, as `at_most` compared it.
+by_list : (list a b : List ℕ) (s t : ℕ) {x y n : ℕ} → x * t ≤ y * s → x ≡ worth (at list) (at a) n → y ≡ worth (at list) (at b) n → n ≡ length list
+    → Fair (listed (at list) (length list)) (pool a s) (pool b t)
+by_list list a b s t {x} {y} {n} less is_x is_y long =
+    let w = at list in
+    inr (rw (worth_times w t (at a) (length list), worth_times w s (at b) (length list), sym long, sym is_x, sym is_y, mul_comm t x, mul_comm s y) less)
+
+part_of_nothing : (m shares : ℕ) {v : ℕ} → v ≡ 0 → m * v / shares ≡ 0
+part_of_nothing m shares none = rw none omega
+
+pub pool-all_parts-loop-i-preserved : needs.pool-all_parts-loop-i-preserved-goal
+pool-all_parts-loop-i-preserved known j less =
+    let cases : (j < known.loop-i.i) ⊎ (j ≡ known.loop-i.i) = omega only (less, known.i.is) in
+    elim cases [
+      | inl before ↦ known.loop-i.invariant j before
+      | inr same ↦ rw (same, is_at {l = known.args.a.now} known.element-a.is, is_at {l = known.args.b.now} known.element-b.is) known.if-b_shares-a_shares.is
+    ]
+
+pub pool-all_parts-returns : needs.pool-all_parts-returns-goal
+pool-all_parts-returns known _ =
+    let long : length known.args.a.now ≡ length known.args.b.now = omega only (known.if-len-len.is, known.len.ensures.value, known.len-2.ensures.value) in
+    (long, λ j.
+      let cases : (j < known.loop-i.i) ⊎ (length known.args.a.now ≤ j) = omega only (known.loop-i-test.is, known.len-3.ensures.value) in
+      elim cases [
+        | inl before ↦ known.loop-i.invariant j before
+        | inr beyond ↦ rw (nothing_at beyond, nothing_at (omega only (beyond, long))) omega
+      ])
+
+pub pool-fair-returns-then-all_parts : needs.pool-fair-returns-then-all_parts-goal
+pool-fair-returns-then-all_parts known _ =
+    elim known.after-if-a_shares-eq0-2.branch [
+      | inl way ↦ inl way.if-a_shares-eq0.is
+      | inr way ↦ each_is_fair (meant known.args.kind.now) {a = pool known.args.a.now known.args.a_shares} {b = pool known.args.b.now known.args.b_shares}
+          (inr ((way.all_parts.ensures.value way.if-all_parts.is).1))
+    ]
+
+pub pool-after-loop-i-preserved : needs.pool-after-loop-i-preserved-goal
+pool-after-loop-i-preserved known j less =
+    let i = known.loop-i.i in
+    let next = known.loop-i.next in
+    let cases : (j < i) ⊎ (j ≡ i) = omega only (less, known.i.is) in
+    elim cases [
+      | inl before ↦ rw (put_beside next (omega only before)) (known.loop-i.invariant j before)
+      | inr same ↦
+        rw (same, put_at next known.element-next.is, is_at {l = known.args.has.now} known.element-has.is, is_at {l = known.args.puts.now} known.element-puts.is, is_at {l = known.args.gets.now} known.element-gets.is, is_at {l = known.args.keeper.now} known.element-keeper.is)
+          (omega only (known.more.is, known.less.is, known.if-less-more.is))
+    ]
+
+pub pool-after-returns-clause-unnamed-2 : needs.pool-after-returns-clause-unnamed-2-goal
+pool-after-returns-clause-unnamed-2 known _ =
+    let n = length known.args.has.now in
+    let puts : length known.args.puts.now ≡ n = omega only (known.if-len-n.is, known.len.ensures.value, known.len-n.ensures.value) in
+    let gets : length known.args.gets.now ≡ n = omega only (known.if-len-n-else-len-n.is, known.len-else-len-n.ensures.value, known.len-n.ensures.value) in
+    let keeper : length known.args.keeper.now ≡ n =
+      omega only (known.if-len-n-else-len-n-2.is, known.len-else-len-n-2.ensures.value, known.len-n.ensures.value) in
+    let next : length known.loop-i.next ≡ n =
+      omega only (known.if-len-n-else-len-n-3.is, known.len-else-len-n-3.ensures.value, known.len-n.ensures.value, known.loop-i.next-keeps_length) in
+    rw known.end-next (next, λ j.
+      let cases : (j < known.loop-i.i) ⊎ (n ≤ j) = omega only (known.loop-i-test.is, known.len-n.ensures.value) in
+      elim cases [
+        | inl before ↦ known.loop-i.invariant j before
+        | inr beyond ↦
+          rw (nothing_at {l = known.loop-i.next} (omega only (beyond, next)), nothing_at {l = known.args.gets.now} (omega only (beyond, gets)),
+              nothing_at {l = known.args.keeper.now} (omega only (beyond, keeper)), nothing_at {l = known.args.has.now} beyond,
+              nothing_at {l = known.args.puts.now} (omega only (beyond, puts)))
+            omega
+      ])
+
+pub pool-worth-loop-i-preserved : needs.pool-worth-loop-i-preserved-goal
+pool-worth-loop-i-preserved known =
+    let i = known.loop-i.i in
+    let list = known.args.list.now in
+    let has = known.args.has.now in
+    let next : known.i.result ≡ suc i = omega only known.i.is in
+    let more : known.sum.result ≡ worth (at list) (at has) (suc i) =
+      grind only (known.sum.is, known.one.is, known.loop-i.invariant.1, is_at {l = list} known.element-list.is, is_at {l = has} known.element-has.is) in
+    (omega only (known.i.is, known.loop-i-test.is, known.len-3.ensures.value), subst (λ n. known.sum.result ≡ worth (at list) (at has) n) (sym next) more)
+
+pub pool-leave-loop-i-preserved : needs.pool-leave-loop-i-preserved-goal
+pool-leave-loop-i-preserved known =
+    let i = known.loop-i.i in
+    let has = known.loop-i.has in
+    let out = known.loop-i.out in
+    let was = known.args.has.old in
+    let here : known.element-has.value ≡ at was i = sym (is_at {l = has} known.element-has.is) ∙ known.loop-i.invariant.1 i omega in
+    let share : known.part.result ≡ part (pool was known.args.shares) known.args.m i = known.part.is ∙ ap (λ v. known.args.m * v / known.args.shares) here in
+    ( λ j less.
+        let cases : (j < i) ⊎ (j ≡ i) = omega only (less, known.i.is) in
+        elim cases [
+          | inl before ↦ rw (put_beside out (omega only before), put_beside has (omega only before)) (known.loop-i.invariant.0 j before)
+          | inr same ↦ rw (same, put_at out known.element-out.is, put_at has known.element-has.is) (share, grind only (share, here))
+        ]
+    , λ j beyond. rw (put_beside has (omega only (beyond, known.i.is))) (known.loop-i.invariant.1 j (omega only (beyond, known.i.is))) )
+
+pub pool-leave-returns : needs.pool-leave-returns-goal
+pool-leave-returns known =
+    let was = known.args.has.old in
+    let n = length was in
+    let old = pool was known.args.shares in
+    let has : length known.loop-i.has ≡ n = known.loop-i.has-keeps_length in
+    let out : length known.loop-i.out ≡ n = known.loop-i.out-keeps_length ∙ known.requires in
+    let some : 0 < known.args.shares = omega only known.if-shares-eq0.is in
+    let none_beyond : (j : ℕ) → n ≤ j → part old known.args.m j ≡ 0 = λ j beyond. part_of_nothing known.args.m known.args.shares (nothing_at {l = was} beyond) in
+    let cases : (j : ℕ) → (j < known.loop-i.i) ⊎ (n ≤ j) = λ j. omega only (known.loop-i-test.is, known.len.ensures.value, has) in
+    rw (known.end-has, known.end-out)
+      ( known.if-m-shares.is, some, refl, has, out
+      , λ j. elim (cases j) [
+          | inl before ↦ (known.loop-i.invariant.0 j before).0
+          | inr beyond ↦ nothing_at {l = known.loop-i.out} {i = j} (omega only (beyond, out)) ∙ sym (none_beyond j beyond)
+        ]
+      , λ j. elim (cases j) [
+          | inl before ↦ (known.loop-i.invariant.0 j before).1
+          | inr beyond ↦ rw (nothing_at {l = known.loop-i.has} (omega only (beyond, has)), nothing_at {l = was} beyond) omega
+        ] )
+
+pub pool-fair-returns : needs.pool-fair-returns-goal
+pool-fair-returns known passed =
+    elim known.match-kind.branch [
+      | inl way ↦ absurd (cc only (passed, way.value-is))
+      | inr way ↦
+        elim way.after-match.branch [
+          | inl both ↦
+            let list = way.in-List.field-0.now in
+            let a = known.args.a.now in
+            let b = known.args.b.now in
+            let x = way.worth.ensures.value both.in-Some.field-0 both.in-Some.is in
+            let y = way.worth-in-List.ensures.value both.in-Some-2.field-0 both.in-Some-2.is in
+            let test : leb (both.in-Some.field-0 * known.args.b_shares) (both.in-Some-2.field-0 * known.args.a_shares) ≡ true =
+              sym both.at_most.ensures.value ∙ sym both.value-is ∙ sym way.value-is ∙ passed in
+            let less : both.in-Some.field-0 * known.args.b_shares ≤ both.in-Some-2.field-0 * known.args.a_shares = grind only test in
+            subst (λ k. Fair (meant k) (pool a known.args.a_shares) (pool b known.args.b_shares)) (sym way.in-List.is)
+              (by_list list a b known.args.a_shares known.args.b_shares less x.1 (y.1 ∙ ap (worth (at list) (at b)) (sym known.requires)) (sym x.0))
+          | inr none ↦ absurd (cc only (passed, way.value-is, none.value-is))
+        ]
+    ]
+
+pub pool-step-returns : needs.pool-step-returns-goal
+pool-step-returns _ known left is =
+    elim known.after-if-after.branch [
+      | inl way ↦
+        let same : known.left.result ≡ left = cc only (is, way.value-is) in
+        let moved = known.after.ensures.unnamed-2 way.if-after.is in
+        let fair = way.fair.ensures.value way.if-fair.is in
+        let burns = known.if-burns-shares.is in
+        rw (known.end-next, known.end-gets, known.end-keeper, sym same)
+          (fair, moved.1, burns, (known.in_ok-new.field-0, omega only (known.left.is, burns), known.answer-new.ensures.answered _ known.in_ok-new.is))
+      | inr none ↦ absurd (cc only (is, none.value-is))
+    ]

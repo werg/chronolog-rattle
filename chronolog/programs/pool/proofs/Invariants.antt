@@ -1,8 +1,8 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from Rattle.pool.crate.given use pool-after-given, pool-all_parts-given, pool-leave-given, pool-worth-given
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.pool.crate.given use impl-Terms-for-Given-answer-given, pool-after-given, pool-all_parts-given, pool-leave-given, pool-worth-given, written-given
 from Rattle.pool.specs use at, part, pool, worth
 from native.List use length
 from std.Logic use ◌⊎◌
@@ -10,8 +10,8 @@ from std.Path use ◌≡◌
 
 abbrev pub pool-worth {𝓁} : pool-worth-given {𝓁, _}
 pool-worth = record {
-  loop-sum = λ now. (now.i ≤ length now.has.now) × (now.sum ≡ worth (at now.list.now) (at now.has.now) now.i);
-  loop-sum-measure = λ now. length now.has - now.i;
+  loop-i = λ now. (now.i ≤ length now.has.now) × (now.sum ≡ worth (at now.list.now) (at now.has.now) now.i);
+  loop-i-measure = λ now. length now.has - now.i;
 }
 
 abbrev pub pool-all_parts {𝓁} : pool-all_parts-given {𝓁, _}
@@ -34,4 +34,16 @@ pool-leave = record {
       ((i : ℕ) → i < now.i → (at now.out.old i ≡ part old now.m i) × (at now.has.old i ≡ at was i - part old now.m i))
       × ((i : ℕ) → now.i ≤ i → at now.has.old i ≡ at was i);
   loop-i-measure = λ now. length now.has - now.i;
+}
+
+-- Each byte before `i` is its number's.
+abbrev pub written {𝓁} : written-given {𝓁, _}
+written = record {
+  loop-i = λ now. (k : ℕ) → k < now.i → at now.bytes k ≡ at now.words.now (k / 8) / 2 ^ (8 * (k % 8)) % 256;
+  loop-i-measure = λ now. 72 - now.i;
+}
+
+abbrev pub impl-Terms-for-Given-answer {𝓁} : impl-Terms-for-Given-answer-given {𝓁, _}
+impl-Terms-for-Given-answer = record {
+  loop-i = λ now. (now.i ≤ 4) × ((k : ℕ) → k < now.i → (at now.gets.old k ≡ at now.self.now.gets.now k) × (at now.keeper.old k ≡ at now.self.now.keeper.now k));
 }
