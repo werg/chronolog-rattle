@@ -118,6 +118,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "antt-image"
+version = "0.0.0"
+dependencies = [
+ "antt-core",
+]
+
+[[package]]
 name = "antt-judge"
 version = "0.0.0"
 dependencies = [

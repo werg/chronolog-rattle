@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# The checker of finished files as a module with two entries: load a library once, then check from there.
+[package]
+name = "antt-image"
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[target.'cfg(target_family = "wasm")'.dependencies]
+antt-core = { path = "../antt-core" }

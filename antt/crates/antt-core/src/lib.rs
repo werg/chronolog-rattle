@@ -12,6 +12,8 @@
 
 mod built_in;
 mod direct;
+#[cfg(target_family = "wasm")]
+pub mod image;
 mod files;
 #[cfg(target_family = "wasm")]
 #[path = "no_proved.rs"]
@@ -385,6 +387,8 @@ fn check(
             (missing, found, last.collect()),
             proved,
         )
+        // (freeing the session would take seconds)
+        .map(|()| std::process::exit(0))
     };
     Ok(lines.and_then(|()| (tells && *left == 0).then(told).unwrap_or(Ok(()))))
 }
@@ -427,7 +431,6 @@ fn check_and_tell(asked: Asked, more: More, stack: StackBudget) -> Result<(), Fa
 /// What the inputs miss, their axioms and what is shown, and the definitions whose bodies were checked last.
 type Found = (files::Missing, [Vec<ItemRef>; 2], BTreeSet<ItemRef>);
 
-/// A pass ends the process.
 fn tell(
     asked: &Asked,
     (g, held, here): (&Globals, &All, &Here),
@@ -514,9 +517,7 @@ fn tell(
         );
         return Err((3, why));
     }
-    say("passed".into())?;
-    // (freeing the session would take seconds)
-    std::process::exit(0)
+    say("passed".into())
 }
 
 /// The whole program.

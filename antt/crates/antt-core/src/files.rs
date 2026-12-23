@@ -21,7 +21,7 @@ use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::thread::ScopedJoinHandle;
 
 /// What a checked file says of itself.
-struct Head {
+pub struct Head {
     module: String,
     imports: Vec<String>,
     saw: Vec<String>,
@@ -99,7 +99,7 @@ impl Missing {
     }
 }
 
-enum Found {
+pub enum Found {
     SourceOnly,
     OfAnotherFormat,
     Damaged,
@@ -130,51 +130,59 @@ pub fn read(path: &Path) -> Result<std::fs::File, Failed> {
     }
 }
 
+/// Hands `take` each checked file of an `ar` archive, with what to call it. The result says what was not read.
+pub fn members(
+    at: &Path,
+    mut archive: impl std::io::BufRead,
+    take: &mut dyn FnMut(Found, String) -> Result<(), Failed>,
+) -> Result<String, Failed> {
+    let mut bytes = Vec::new();
+    let bad = || (1, format!("{at:?} is not a GNU archive, or is cut short"));
+    let (mut header, mut place, mut names) = ([0; 60], 8, Vec::new());
+    let mut others = 0;
+    archive.read_exact(&mut header[..8]).map_err(|_| bad())?;
+    (header[..8] == *b"!<arch>\n")
+        .then_some(())
+        .ok_or_else(bad)?;
+    while archive.read(&mut header[..1]).map_err(|e| unread(at, e))? == 1 {
+        archive.read_exact(&mut header[1..]).map_err(|_| bad())?;
+        let size = String::from_utf8_lossy(&header[48..58]).trim().parse();
+        let size: u64 = size.map_err(|_| bad())?;
+        bytes.clear();
+        let got = ((&mut archive).take(size.next_multiple_of(2))).read_to_end(&mut bytes);
+        got.map_err(|e| unread(at, e))?;
+        let member = bytes.get(..size as usize).ok_or_else(bad)?;
+        // (a first member `//` holds long names, and `/N` is the name at its byte N)
+        let short = header[..16].trim_ascii_end();
+        // (under the BSD name `#1/N`, or another end of the header, ar reads other bytes as the file)
+        let gnu = !short.starts_with(b"#1/") && header.ends_with(b"`\n");
+        gnu.then_some(()).ok_or_else(bad)?;
+        let long = (String::from_utf8_lossy(short).strip_prefix('/'))
+            .and_then(|it| names.get(it.parse().ok()?..));
+        let name = long.unwrap_or(short).iter().take(200);
+        let name = Vec::from_iter(name.copied().take_while(|&b| b != b'\n'));
+        // (what Rattle's driver keeps beside the checked files)
+        let beside = ["rests/", "sum/all.oantt/", "/passes.oantt/"];
+        let is_beside = beside.iter().any(|it| name.starts_with(it.as_bytes()));
+        let name = format!("{at:?}, the member {:?}", String::from_utf8_lossy(&name));
+        match member.starts_with(b"--@ ") {
+            false if place == 8 && short == b"//" => names = member.to_vec(),
+            false if is_beside => others += 1,
+            _ => take(Found::of(member), name)?,
+        }
+        place += 60 + bytes.len();
+    }
+    Ok(counted(others, "other member"))
+}
+
 /// Hands `take` each checked file of a folder (and of `long/` in it) or of an `ar` archive, with what to call it. The result says what was not read.
 fn each_file(
     at: &Path,
     threads: usize,
-    mut take: impl FnMut(Found, String) -> Result<(), Failed>,
+    take: &mut dyn FnMut(Found, String) -> Result<(), Failed>,
 ) -> Result<String, Failed> {
-    let mut bytes = Vec::new();
     if at.extension().is_some_and(|it| it == "a") {
-        let mut archive = std::io::BufReader::new(read(at)?);
-        let bad = || (1, format!("{at:?} is not a GNU archive, or is cut short"));
-        let (mut header, mut place, mut names) = ([0; 60], 8, Vec::new());
-        let mut others = 0;
-        archive.read_exact(&mut header[..8]).map_err(|_| bad())?;
-        (header[..8] == *b"!<arch>\n")
-            .then_some(())
-            .ok_or_else(bad)?;
-        while archive.read(&mut header[..1]).map_err(|e| unread(at, e))? == 1 {
-            archive.read_exact(&mut header[1..]).map_err(|_| bad())?;
-            let size = String::from_utf8_lossy(&header[48..58]).trim().parse();
-            let size: u64 = size.map_err(|_| bad())?;
-            bytes.clear();
-            let got = ((&mut archive).take(size.next_multiple_of(2))).read_to_end(&mut bytes);
-            got.map_err(|e| unread(at, e))?;
-            let member = bytes.get(..size as usize).ok_or_else(bad)?;
-            // (a first member `//` holds long names, and `/N` is the name at its byte N)
-            let short = header[..16].trim_ascii_end();
-            // (under the BSD name `#1/N`, or another end of the header, ar reads other bytes as the file)
-            let gnu = !short.starts_with(b"#1/") && header.ends_with(b"`\n");
-            gnu.then_some(()).ok_or_else(bad)?;
-            let long = (String::from_utf8_lossy(short).strip_prefix('/'))
-                .and_then(|it| names.get(it.parse().ok()?..));
-            let name = long.unwrap_or(short).iter().take(200);
-            let name = Vec::from_iter(name.copied().take_while(|&b| b != b'\n'));
-            // (what Rattle's driver keeps beside the checked files)
-            let beside = ["rests/", "sum/all.oantt/", "/passes.oantt/"];
-            let is_beside = beside.iter().any(|it| name.starts_with(it.as_bytes()));
-            let name = format!("{at:?}, the member {:?}", String::from_utf8_lossy(&name));
-            match member.starts_with(b"--@ ") {
-                false if place == 8 && short == b"//" => names = member.to_vec(),
-                false if is_beside => others += 1,
-                _ => take(Found::of(member), name)?,
-            }
-            place += 60 + bytes.len();
-        }
-        return Ok(counted(others, "other member"));
+        return members(at, std::io::BufReader::new(read(at)?), take);
     }
     if at.is_file() {
         let why = "is no folder, and is not named X.core.antt or X.a";
@@ -263,9 +271,21 @@ pub struct Input<'a> {
 }
 
 pub fn input<'a>(at: &'a str, threads: usize, missing: &mut Missing) -> Result<Input<'a>, Failed> {
+    input_of(at, threads, missing, |take| each_file(Path::new(at), threads, take))
+}
+
+type Take<'t> = &'t mut dyn FnMut(Found, String) -> Result<(), Failed>;
+
+/// The same of what `all` hands out.
+pub fn input_of<'a>(
+    at: &'a str,
+    threads: usize,
+    missing: &mut Missing,
+    all_files: impl FnOnce(Take) -> Result<String, Failed>,
+) -> Result<Input<'a>, Failed> {
     let (mut modules, mut parts, mut copies) = (BTreeMap::new(), 0, 0);
     let (mut natives, mut all) = (BTreeSet::new(), Vec::new());
-    let not_read = each_file(Path::new(at), threads, |found, file| {
+    let not_read = all_files(&mut |found, file| {
         let mut head = match found {
             Found::SourceOnly => {
                 (missing.said).push(format!(
