@@ -28,8 +28,8 @@ timed() {
 
 # The libraries of the logic, each after those that it imports, as NAME FOLDER.
 hash_logic > /dev/null # for build/call-table
-logic=$(sed -En '/^logic\(/,/^\)/ s|.*"//(.*)": "(.*)",|\2 \1|p' bazel/BUILD.bazel |
-  sed 's| antt:std$| antt/lib|; s| antt:native$| antt/lib/native|; s| antt:reals$| antt/lib/reals|; s| antt:| antt/port/|; s| logic/linux/table$| build/call-table|')
+logic=$(sed -En '/^logic\(/,/^\)/ s|.*"//(.*)": "(.*)"}?,|\2 \1|p' bazel/BUILD.bazel |
+  sed 's| antt:std$| antt/lib|; s| antt:native$| antt/lib/native|; s| antt:reals$| antt/lib/reals|; s| antt:text$| antt/lib/native-text|; s| antt:| antt/port/|; s| logic/linux/table$| build/call-table|')
 hashes() {
   while read -r name folder; do
     bash bazel/hash_library.sh "$name" "$folder/src" $(find -L "$folder/src" -name '*.antt' -printf '%P\n' | sort)
@@ -61,7 +61,7 @@ prove() {
 }
 checked() { # checked OUTPUT HASHES LOGIC
   [ -e "$1.done" ] && return
-  timed "$(basename "$1")" "$rattle" logic --output "$1" --threads "$threads" --logic-hashes "$2" $3
+  timed "$(basename "$1")" "$rattle" logic --crate-name logic --output "$1" --threads "$threads" --logic-hashes "$2" $3
   touch "$1.done"
 }
 [ -e "$out/checked.done" ] || { rm -rf "$out/checked"; mkdir "$out/checked"; }

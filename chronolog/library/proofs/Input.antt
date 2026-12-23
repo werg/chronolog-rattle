@@ -1,0 +1,76 @@
+-- The goals of `input` that the tactic leaves: each read adds to the bytes before `done`, and the last one gets nothing.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌≤◌
+from RattleGenerated.Prelude use ThisTarget
+mod Input {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.chronolog.crate.needs {𝓁} as needs
+from Rattle.chronolog.crate.proofs.Events use ends, fills, reads_on
+from Rattle.chronolog.specs use HasRead
+from Rattle.std.specs.System.Io use Exchange, StartsWith, decode
+from Rattle.std.types use io-Errno
+from RattleGenerated.Prelude use Err, Ok, Result
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from RattleStatements.Proofs.OwnCalls use own_steps
+from native.List use drop, length, take
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+length_of_rest : (done : ℕ) (all : List ℕ) → done ≤ length all → done + length (drop done all) ≡ length all
+length_of_rest zero all _ = omega
+length_of_rest (suc _) [] few = absurd (omega only few)
+length_of_rest (suc done) (_ ∷ all) few = grind (length_of_rest done all omega)
+
+front_stays : (done : ℕ) (all rest : List ℕ) → done ≤ length all → take done (take done all ++ rest) ≡ take done all
+front_stays zero _ _ _ = refl
+front_stays (suc _) [] _ few = absurd (omega only few)
+front_stays (suc done) (x ∷ all) rest few = ap (λ l. x ∷ l) (front_stays done all rest omega)
+
+rest_is : (done : ℕ) (all rest : List ℕ) → done ≤ length all → drop done (take done all ++ rest) ≡ rest
+rest_is zero _ _ _ = refl
+rest_is (suc _) [] _ few = absurd (omega only few)
+rest_is (suc done) (_ ∷ all) rest few = rest_is done all rest omega
+
+answered : (answer : ℤ) (count : ℕ)
+    → decode {A = Result ℕ io-Errno} Ok (λ error. Err (record { field-0 = error })) answer ≡ Ok count
+    → answer ≡ pos count
+answered (pos _) _ is = grind only is
+answered (negsuc _) _ is = absurd (cc only is)
+
+pub input-read-more-always : needs.input-read-more-always-goal
+input-read-more-always known =
+    let lent = known.index.ensures.value in
+    let inside = length_of_rest known.loop-done.done known.loop-done.room known.loop-done.invariant.0 in
+    let few : length known.index.result.old ≤ 1073741824 = (grind only (lent.0, inside, known.requires.io.1, known.loop-done.room-keeps_length)) in
+    own_steps λ _ it. reads_on it few known.loop-done.invariant.1
+
+pub input-returns-then-more-eq0 : needs.input-returns-then-more-eq0-goal
+input-returns-then-more-eq0 known =
+    let lent = known.index.ensures.value in
+    let done = known.loop-done.done in
+    let room = known.loop-done.room in
+    let inside = length_of_rest done room known.loop-done.invariant.0 in
+    let few : length known.index.result.old ≤ 1073741824 = (grind only (lent.0, inside, known.requires.io.1, known.loop-done.room-keeps_length)) in
+    let (it, _, is) = known.read-more.ensures.io in
+    let nothing = answered it.call.result 0 (sym is ∙ known.in-Ok.is ∙ ap Ok known.if-more-eq0.is) in
+    let same : take done known.args.room.new ≡ take done room =
+        ap (take done) (known.end-room ∙ lent.1) ∙ front_stays done room known.index.result.new known.loop-done.invariant.0 in
+    let all = ends it few (take done known.args.room.new) known.loop-done.invariant.1 (known.loop-done.invariant.2 ∙ sym same) nothing in
+    record { plain = grind; io = λ count is. subst (λ n. HasRead known.read-more.io (take n known.args.room.new)) (grind only is) all }
+
+pub input-loop-done-preserved : needs.input-loop-done-preserved-goal
+input-loop-done-preserved known =
+    let lent = known.index.ensures.value in
+    let done = known.loop-done.done in
+    let room = known.loop-done.room in
+    let count = known.in-Ok.field-0 in
+    let inside = length_of_rest done room known.loop-done.invariant.0 in
+    let few : length known.index.result.old ≤ 1073741824 = (grind only (lent.0, inside, known.requires.io.1, known.loop-done.room-keeps_length)) in
+    let (it, starts, is) = known.read-more.ensures.io in
+    let went = answered it.call.result count (sym is ∙ known.in-Ok.is) in
+    let same : take done known.borrow-index.new ≡ take done room =
+        ap (take done) lent.1 ∙ front_stays done room known.index.result.new known.loop-done.invariant.0 in
+    let rest : drop done known.borrow-index.new ≡ known.borrow.new =
+        ap (drop done) lent.1 ∙ rest_is done room known.index.result.new known.loop-done.invariant.0 ∙ known.end-value in
+    let begins : StartsWith (drop done known.borrow-index.new) it.call = subst (λ l. StartsWith l it.call) (sym rest) starts in
+    let within : done + count ≤ length known.borrow-index.new = grind in
+    let read = fills it few done count room known.borrow-index.new known.loop-done.invariant.2 same went begins in
+    (grind only (known.done.is, within), reads_on it few known.loop-done.invariant.1, grind only (known.done.is, read))

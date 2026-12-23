@@ -8,8 +8,8 @@ from Rattle.std.specs.System.Io use bytes_in
 from native.List use length, take
 from std.Path use ◌≡◌
 
+-- `room.old` is what the room holds now.
 abbrev pub input {𝓁} : input-given {𝓁, _}
 input = record {
-  loop-done = λ now. (length now.room.now ≡ length now.room.old) × (now.done ≤ length now.room.now) × OnlyReads now.io.now
-      × (bytes_in 0 now.io.now ≡ take now.done now.room.now);
+  loop-done = λ now. (now.done ≤ length now.room.old) × OnlyReads now.io.now × (bytes_in 0 now.io.now ≡ take now.done now.room.old);
 }
