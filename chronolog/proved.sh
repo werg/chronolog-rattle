@@ -107,9 +107,9 @@ for crate in "${all[@]}" chronolog; do
 done
 
 # A program's theorem checks its contracts, and its verdict checks its types.
-folder=$here/programs/$program uses=${CRATES:-core}
+folder=$here/programs/$program uses=${CRATES:-$(grep -qs "chronolog::" "$here/programs/$program/src/main.rt" && echo chronolog || echo core)}
 under=$(below "$uses")
-prove theorem "$own/$program.theorem" "$out/checked" --crate-name "$program" $(interfaces "$uses") $(contracts "$under") \
+prove theorem "$own/$program.theorem" "$out/checked" --crate-name "$program" $(interfaces "$under") $(contracts "$under") \
   $(antt_files --antt "$folder" proofs) $(specs --spec "$folder") --untracked "$folder/src/main.rt"
 theorems=$(for it in $under; do echo "$out/$it.theorem"; done)
 prove verdict "$own/$program.mir" "$out/linux" --mir --crate-name "$program" $theorems "$own/$program.theorem"

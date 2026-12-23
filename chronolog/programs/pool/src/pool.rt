@@ -2,6 +2,7 @@
 //! worth less afterwards. The law is `specs/Law.antt`: `Fair`, and `part` for whoever leaves.
 
 /// What somebody brings, the shares they give back, and what they'd like. `kind` and `n` mean what the terms say they mean.
+#[derive(Drop)]
 pub struct Ask<'a> {
     pub signer: u64,
     pub puts: &'a [u64],
@@ -11,6 +12,7 @@ pub struct Ask<'a> {
 }
 
 /// What a share is worth: of each asset by itself, or all together by a list of what one of each counts.
+#[derive(Drop)]
 pub enum Kind<'a> {
     Each,
     List(&'a [u64]),

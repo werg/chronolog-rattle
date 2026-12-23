@@ -22,17 +22,16 @@ pool-all_parts = record {
 
 abbrev pub pool-after {𝓁} : pool-after-given {𝓁, _}
 pool-after = record {
-  loop-i = λ now. (length now.next.now ≡ length now.next.old) × ((i : ℕ) → i < now.i
-      → at now.next.now i + at now.gets.now i + at now.keeper.now i ≡ at now.has.now i + at now.puts.now i);
+  loop-i = λ now. (i : ℕ) → i < now.i
+      → at now.next.old i + at now.gets.now i + at now.keeper.now i ≡ at now.has.now i + at now.puts.now i;
   loop-i-measure = λ now. length now.has - now.i;
 }
 
 -- What lies behind `i` is divided, and what lies before it is as it was.
 abbrev pub pool-leave {𝓁} : pool-leave-given {𝓁, _}
 pool-leave = record {
-  loop-i = λ now. let old = pool now.has.old now.shares in
-      (length now.has.now ≡ length now.has.old) × (length now.out.now ≡ length now.has.old)
-      × ((i : ℕ) → i < now.i → (at now.out.now i ≡ part old now.m i) × (at now.has.now i ≡ at now.has.old i - part old now.m i))
-      × ((i : ℕ) → now.i ≤ i → at now.has.now i ≡ at now.has.old i);
+  loop-i = λ now. let was = now.args.has.old in let old = pool was now.shares in
+      ((i : ℕ) → i < now.i → (at now.out.old i ≡ part old now.m i) × (at now.has.old i ≡ at was i - part old now.m i))
+      × ((i : ℕ) → now.i ≤ i → at now.has.old i ≡ at was i);
   loop-i-measure = λ now. length now.has - now.i;
 }

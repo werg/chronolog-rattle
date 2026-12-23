@@ -1,5 +1,8 @@
 -- The pool's law, and what a slice of numbers means in it.
 pub mod Law
+pub mod Promise
+pub from Rattle.chronolog.specs use Answers, Own
+pub from Rattle.pool.specs.Promise use Passes, four, word
 pub from Rattle.pool.specs.Law use Fair, Holds, Kind, Pool, each, leave, listed, part, worth
 from Prim.Native.Nat use ℕ
 from RattleGenerated.Prelude use List
@@ -17,7 +20,3 @@ pool has shares = record { has = at has; shares = shares }
 abbrev pub meant : pool-Kind → Kind
 meant pool-Kind.Each = each
 meant (pool-Kind.List list) = listed (at list.now) (length list.now)
-
-pub mod Promise
-pub from Rattle.chronolog.specs use Answers, Own
-pub from Rattle.pool.specs.Promise use Passes, four, word
