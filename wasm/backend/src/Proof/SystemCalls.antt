@@ -216,7 +216,8 @@ mod _ (declarations : Declarations) (is_for_x86 : declarations.target ≡ x86_64
       let (_, same, _) =
         represents_of_holds declarations is_for_x86 Describes memory word (ptr pointer)
           (an_int IntTy.u64) refl small holds in
-      ap some (omega only (same, small))
+      let is : pointer.address ≡ word = omega only (same, small) in
+      grind_qf only (is, small)
   pointer_value (aggregate c variant fields) word is _ holds =
       absurd (cc only (layout_here raw_pointer _ word is holds, holds.encodes))
   pointer_value _ _ never _ _ = absurd (cc only never)

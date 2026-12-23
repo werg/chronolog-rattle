@@ -19,7 +19,7 @@ from RattleDenotation.Platform use Buffer, Event, OpenCall, SystemCall
 from RattleFunction.Processor use Setting
 from RattleIntegers.Integer use modulo, ℤ
 from RattleLanguage.Bytes use in_range, range
-from RattleLanguage.Options use all, traverse
+from RattleLanguage.Options use all, only_if, traverse
 from RattleLanguage.Syntax use AbortKind, heap_overflow, stack_overflow, table_overflow, type_overflow, user_abort
 from RattleLanguage.Target use signed_word, x86_64
 from RattleLanguage.Value use Value, bool, byte, fits, int, ptr, to_bits
@@ -43,11 +43,13 @@ from std.Path use refl, sym, ◌∙◌, ◌≡◌
 -- ---- Words
 
 -- The word that the code passes for a scalar operand: its bits, widened with zeros, as Rattle's
--- x86-64 backend passes a system call's words (`WasmBackend.Bodies.call_modulus`).
+-- x86-64 backend passes a system call's words (`WasmBackend.Bodies.call_modulus`). A pointer's address
+-- is a word already. If a larger one counted too, the host would get the same word for two addresses, and could
+-- fill neither buffer: no host that reads anything would keep the contract.
 abbrev pub word_of : Value → Option ℕ
 word_of (bool b) = some (cond b 1 0)
 word_of (int ty n) = some (to_bits ty n)
-word_of (ptr pointer) = some (pointer.address % 2 ^ 64)
+word_of (ptr pointer) = only_if (ltb pointer.address (2 ^ 64)) pointer.address
 word_of _ = none
 
 -- A system call's arguments as the host gets them, the last pushed first: six words, then the
@@ -192,11 +194,11 @@ refusing exits error history function arguments memory =
         })))
       (cond (ltb function 2) none (some (record { results = [ i64_of 0 ]; received = memory })))
 
-nothing_fits : (filled : List Buffer) → fits_in filled [] ≡ true
+pub nothing_fits : (filled : List Buffer) → fits_in filled [] ≡ true
 nothing_fits [] = refl
 nothing_fits (_ ∷ rest) = grind_qf only (nothing_fits rest)
 
-nothing_written : (bytes : ℕ → ℕ) (filled : List Buffer) (a : ℕ) → written_in bytes filled [] a ≡ bytes a
+pub nothing_written : (bytes : ℕ → ℕ) (filled : List Buffer) (a : ℕ) → written_in bytes filled [] a ≡ bytes a
 nothing_written _ [] _ = refl
 nothing_written bytes (buffer ∷ rest) a =
     nothing_written

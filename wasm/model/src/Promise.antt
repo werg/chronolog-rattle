@@ -11,17 +11,17 @@
 --
 -- The host in JavaScript that this describes is chronolog/host.mjs.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
 from Wasm.Interpreter use Host, Outcome, branching, finished, out_of_fuel, perform, returning, stuck, trapping
 from Wasm.Memory use Memory, page_size
 from Wasm.Observed use initial
 from Wasm.Step use Event, Stack
-from Wasm.Syntax use Module, Value, call, float_of, i32_of, i64_of
+from Wasm.Syntax use Module, Value, call, i64_of
 from Wasm.Valid use is_valid
 from native.Bool use eqb, leb, ltb
 from native.List use drop, get_or, length
 from std.Bool use Bool, cond, true, ◌&&◌
-from std.List use List, [], ◌++◌, ◌∷◌
+from std.List use List, [], ◌∷◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
 
@@ -117,29 +117,31 @@ pages_for size = (size + (page_size - 1)) / page_size
 abbrev pub has_room : Memory → (size : ℕ) → Bool
 has_room memory size = leb 1 memory.pages && leb (memory.pages + pages_for size) most_pages
 
+-- Before this request there was `history`.
+abbrev pub answer_to : (input : List ℕ) (history : List Event) → Memory → Request → Option Wasm.Interpreter.Reply
+answer_to input history memory (reads address size) =
+    let next = first_bytes size (drop (taken history) input) in
+    reply (length next) (record memory { bytes = laid_over memory.bytes address next })
+answer_to _ _ memory (gives _ size) = reply size memory
+answer_to _ _ memory (maps size) =
+    cond (has_room memory size)
+      (reply (memory.pages * page_size) (fresh memory (pages_for size)))
+      (reply 0 memory)
+answer_to _ _ memory unmaps = reply 0 memory
+answer_to _ _ memory (moves address size new_size) =
+    let start = memory.pages * page_size in
+    let kept = least size new_size in
+    let grown = fresh memory (pages_for new_size) in
+    cond (has_room memory new_size)
+      (reply start (record grown {
+        bytes = λ a. cond (leb start a && ltb a (start + kept)) (memory.bytes (address + (a - start))) (grown.bytes a);
+      }))
+      (reply 0 memory)
+answer_to _ _ _ ends = none
+answer_to _ _ memory refused = reply (2 ^ 64 - 38) memory  -- ENOSYS
+
 abbrev pub asked : (input : List ℕ) → Host
-asked input history function arguments memory = elim (request function arguments) [
-  | reads address size ↦
-      let next = first_bytes size (drop (taken history) input) in
-      reply (length next) (record memory { bytes = laid_over memory.bytes address next })
-  | gives _ size ↦ reply size memory
-  | maps size ↦
-      cond (has_room memory size)
-        (reply (memory.pages * page_size) (fresh memory (pages_for size)))
-        (reply 0 memory)
-  | unmaps ↦ reply 0 memory
-  | moves address size new_size ↦
-      let start = memory.pages * page_size in
-      let kept = least size new_size in
-      let grown = fresh memory (pages_for new_size) in
-      cond (has_room memory new_size)
-        (reply start (record grown {
-          bytes = λ a. cond (leb start a && ltb a (start + kept)) (memory.bytes (address + (a - start))) (grown.bytes a);
-        }))
-        (reply 0 memory)
-  | ends ↦ none
-  | refused ↦ reply (2 ^ 64 - 38) memory  -- ENOSYS
-]
+asked input history function arguments memory = answer_to input history memory (request function arguments)
 
 -- ---- What the module gives
 
