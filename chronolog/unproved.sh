@@ -1,6 +1,7 @@
 #!/bin/bash
-# unproved.sh PROGRAM [CRATE...]: compiles chronolog/programs/PROGRAM to chronolog/out/PROGRAM.wasm with
-# AnTT alone, over the library crates named (core by default). Nothing of the program is proved.
+# unproved.sh PROGRAM [CRATE...]: compiles chronolog/programs/PROGRAM to a module with
+# AnTT alone, over the library crates named (core by default). Nothing of the program is proved, so the file
+# is named PROGRAM.unproved.wasm and must never be taken where a proof is asked for.
 set -euo pipefail
 here=$(cd "$(dirname "$(realpath "$0")")" && pwd) name=$1
 shift
@@ -11,5 +12,5 @@ declare -A uses=([core]= [os]= [access]=os [heap]=os [global]= [alloc]=global [s
   for crate in "${@:-core}"; do echo "$crate $here/../rattle/library/$crate/src/lib.rt ${uses[$crate]}"; done
   echo "$name $here/programs/$name/src/main.rt $(printf '%s\n' "$@" | grep -vx core | xargs)"
 } > "$WORK/crates"
-time "$here/../rattle/reference/stage0/stage0.sh" --unproved "$WORK/crates" "$here/out/$name.wasm"
-sha256sum "$here/out/$name.wasm"
+time "$here/../rattle/reference/stage0/stage0.sh" --unproved "$WORK/crates" "$here/out/$name.unproved.wasm"
+sha256sum "$here/out/$name.unproved.wasm"
