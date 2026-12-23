@@ -619,7 +619,7 @@ fn replace(path: &std::path::Path, text: &str) -> std::io::Result<()> {
     let now = std::time::UNIX_EPOCH
         .elapsed()
         .map_or(0, |it| it.as_nanos());
-    beside.push(format!(".{}.{now:x}.fmt", std::process::id()));
+    beside.push(format!(".{}.{now:x}.fmt", antt_terms::process_id()));
     let mut new = std::fs::File::create_new(&beside)?;
     let written = (old.metadata())
         .and_then(|old| new.set_permissions(old.permissions()))
@@ -1956,7 +1956,7 @@ fn interface(dir: &str, to: &str, opts: CheckOptions, jobs: &Jobs) -> ExitCode {
     let record = antt_elab::interface::record(&root, &bytes, met);
     // (A check that has the old file open goes on reading that. And a link in either place is replaced, not written through.)
     let put = |at: &str, bytes: &[u8]| {
-        let new = format!("{at}.{}.new", std::process::id());
+        let new = format!("{at}.{}.new", antt_terms::process_id());
         // (a run that was killed may have left it)
         let _ = std::fs::remove_file(&new);
         let mut file = std::fs::File::create_new(&new)?;

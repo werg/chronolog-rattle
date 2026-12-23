@@ -367,8 +367,14 @@ impl Lower {
     /// Whether each of `folders` is still the one at its path. A step replaces its folder by a rename ([`put_the_parts`]), and a new folder cannot take the inode of one that is held open, so
     /// one that was replaced and made again is seen. `unheld`: the answer for one that could not be held open.
     pub(crate) fn folders_have_stayed(&self, unheld: bool) -> bool {
-        use std::os::unix::fs::MetadataExt as _;
-        let number = |it: std::fs::Metadata| (it.dev(), it.ino());
+        #[cfg(unix)]
+        let number = |it: std::fs::Metadata| {
+            use std::os::unix::fs::MetadataExt as _;
+            (it.dev(), it.ino())
+        };
+        // Without inode numbers, a folder is told from its successor by when it was made and changed.
+        #[cfg(not(unix))]
+        let number = |it: std::fs::Metadata| (it.created().ok(), it.modified().ok());
         (self.all.iter().zip(&*self.folders)).all(|(b, folder)| {
             let now = || std::fs::metadata(b.dir.join(CARRIED)).ok().map(number);
             let stayed =
@@ -731,7 +737,7 @@ pub(crate) const CARRIED: &str = "carried";
 fn beside_the_parts(dir: &std::path::Path, which: &str) -> std::path::PathBuf {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
     let now = now.map_or(0, |since| since.as_nanos());
-    dir.join(format!("{CARRIED}.{which}.{}.{now:x}", std::process::id()))
+    dir.join(format!("{CARRIED}.{which}.{}.{now:x}", antt_terms::process_id()))
 }
 
 /// Takes the folder of parts out of `dir` by one rename, so that its sum never lies over only some of its files.

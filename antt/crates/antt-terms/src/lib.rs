@@ -99,8 +99,29 @@ const _: () = {
 /// Whether this crate was compiled with debug assertions. Only tests read it.
 pub const DEBUG_ASSERTIONS: bool = cfg!(debug_assertions);
 
+/// This process's number, which antt puts in the names of its temporary files so that two runs do
+/// not share one. WebAssembly has no processes, and a module runs alone in the files that its host
+/// gives it, so there any fixed number does.
+pub fn process_id() -> u32 {
+    #[cfg(target_family = "wasm")]
+    {
+        1
+    }
+    #[cfg(not(target_family = "wasm"))]
+    {
+        std::process::id()
+    }
+}
+
 /// The stack the kernel expects: 1 GiB reserved (committed lazily by the OS).
+#[cfg(not(target_family = "wasm"))]
 pub const STACK_BYTES: usize = 1 << 30;
+
+/// On WebAssembly the kernel runs on the module's one stack, whose size the linker sets
+/// (`-z stack-size`, 64 MiB). The kernel starts some calls down that stack, not at its top, so
+/// its budget is the linker's figure less 4 MiB for the frames above it.
+#[cfg(target_family = "wasm")]
+pub const STACK_BYTES: usize = 60 << 20;
 
 /// Run `f` on a fresh thread with [`STACK_BYTES`] of stack and return its result. The depth of
 /// recursion follows the depth of the terms given, and Rust cannot grow the main thread's stack,
@@ -122,11 +143,19 @@ pub fn with_large_stack<T: Send + 'static>(f: impl FnOnce(StackBudget) -> T + Se
 pub fn try_with_large_stack<T: Send + 'static>(
     f: impl FnOnce(StackBudget) -> T + Send + 'static,
 ) -> std::io::Result<T> {
-    let thread = std::thread::Builder::new()
-        .name("antt-terms".into())
-        .stack_size(STACK_BYTES)
-        .spawn(move || f(StackBudget::at_thread_entry(STACK_BYTES)))?;
-    Ok(thread
-        .join()
-        .unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
+    // With one thread, the work runs here, on the stack that the linker sized.
+    #[cfg(target_family = "wasm")]
+    {
+        Ok(f(StackBudget::at_thread_entry(STACK_BYTES)))
+    }
+    #[cfg(not(target_family = "wasm"))]
+    {
+        let thread = std::thread::Builder::new()
+            .name("antt-terms".into())
+            .stack_size(STACK_BYTES)
+            .spawn(move || f(StackBudget::at_thread_entry(STACK_BYTES)))?;
+        Ok(thread
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
+    }
 }

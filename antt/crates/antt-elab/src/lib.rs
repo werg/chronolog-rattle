@@ -37,6 +37,8 @@
 )]
 
 mod appended;
+#[cfg(not(unix))]
+mod positional;
 pub mod artifact;
 pub mod ast;
 mod atomic_write;

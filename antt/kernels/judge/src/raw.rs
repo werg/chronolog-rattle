@@ -3,6 +3,9 @@
 
 //! The file with the `unsafe` code, four calls of which term.rs answers for: memory that is reserved whole and committed as it is touched.
 
+#[cfg(target_family = "wasm")]
+use antt_wasm_sys as libc;
+
 use crate::globals::Globals;
 use crate::limit::{Limit, Meter, limit, stack_address};
 use crate::machine::{Machine, Memory};

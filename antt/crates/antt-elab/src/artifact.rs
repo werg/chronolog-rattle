@@ -441,7 +441,7 @@ fn build_stamp() -> &'static (String, Option<String>) {
                 let now = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .map_or(0, |d| d.as_nanos());
-                let this = format!("unidentified-{}-{now}", std::process::id());
+                let this = format!("unidentified-{}-{now}", antt_terms::process_id());
                 (format!("src-{sources}.{this}"), Some(why))
             }
         }

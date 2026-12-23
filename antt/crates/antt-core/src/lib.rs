@@ -11,6 +11,9 @@
 mod built_in;
 mod direct;
 mod files;
+#[cfg(target_family = "wasm")]
+#[path = "no_proved.rs"]
+mod antt_proved;
 mod shown;
 
 use antt_proved::{Census, Kernel as Proved};

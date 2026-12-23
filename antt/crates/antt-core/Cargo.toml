@@ -11,9 +11,12 @@ publish.workspace = true
 antt-judge = { path = "../../kernels/judge" }
 antt-meter = { path = "../antt-meter" }
 antt-native = { path = "../antt-native" }
-antt-proved = { path = "../../kernels/proved" }
 antt-terms = { path = "../antt-terms" }
 antt-text = { path = "../antt-text" }
+
+# a module's addresses have 32 bits, and its memory comes through the standard allocator
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+antt-proved = { path = "../../kernels/proved" }
 mimalloc.workspace = true
 
 [dev-dependencies]

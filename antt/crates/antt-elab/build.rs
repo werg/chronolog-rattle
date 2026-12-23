@@ -188,6 +188,18 @@ fn main() {
         })
         .collect();
     settings.sort();
+    // Not upstream: a `--remap-path-prefix` flag names folders of the machine that builds, and
+    // decides nothing of what is elaborated. The stamp leaves such flags out, so that the same
+    // sources give the same stamp, and so the same executable, in whatever folder they are built.
+    for (k, v) in &mut settings {
+        if k == "CARGO_ENCODED_RUSTFLAGS" {
+            let kept: Vec<&[u8]> = v
+                .split(|byte| *byte == 0x1f)
+                .filter(|flag| !flag.starts_with(b"--remap-path-prefix"))
+                .collect();
+            *v = kept.join(&0x1f);
+        }
+    }
     for (k, v) in &settings {
         h.str(k);
         h.bytes(v);

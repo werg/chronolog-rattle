@@ -32,6 +32,7 @@ dependencies = [
 name = "antt-appendvec"
 version = "0.0.0"
 dependencies = [
+ "antt-wasm-sys",
  "libc",
 ]
 
@@ -120,6 +121,7 @@ dependencies = [
 name = "antt-judge"
 version = "0.0.0"
 dependencies = [
+ "antt-wasm-sys",
  "libc",
  "num-bigint",
 ]
@@ -153,6 +155,7 @@ dependencies = [
 name = "antt-process-sys"
 version = "0.0.0"
 dependencies = [
+ "antt-wasm-sys",
  "libc",
 ]
 
@@ -234,8 +237,23 @@ name = "antt-values"
 version = "0.0.0"
 dependencies = [
  "antt-judge",
+ "antt-wasm-sys",
  "libc",
  "num-bigint",
+]
+
+[[package]]
+name = "antt-wasm-sys"
+version = "0.0.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
+name = "antt-web"
+version = "0.0.0"
+dependencies = [
+ "antt-cli",
 ]
 
 [[package]]

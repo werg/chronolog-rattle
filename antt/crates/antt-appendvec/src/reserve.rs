@@ -8,6 +8,9 @@
 //! address-space limit (`ulimit -v`) shows HERE, at reservation, as an error the caller reports
 //! and exits on; nothing faults later on that account.
 
+#[cfg(target_family = "wasm")]
+use antt_wasm_sys as libc;
+
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicUsize, Ordering};
 

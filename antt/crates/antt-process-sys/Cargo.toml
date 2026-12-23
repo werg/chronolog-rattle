@@ -13,3 +13,7 @@ libc.workspace = true
 
 [lints]
 workspace = true
+
+# The calls of libc that WebAssembly lacks.
+[target.'cfg(target_family = "wasm")'.dependencies]
+antt-wasm-sys = { path = "../antt-wasm-sys" }

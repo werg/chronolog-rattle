@@ -24,7 +24,9 @@ use std::path::Path;
 use std::sync::atomic::AtomicU32;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::thread::{Builder, JoinHandle, Thread};
+#[cfg(not(target_family = "wasm"))]
+use std::thread::JoinHandle;
+use std::thread::{Builder, Thread};
 use std::time::{Duration, Instant};
 
 /// The least that a watcher rests between two looks. What the process comes to hold past its limit
@@ -149,8 +151,21 @@ struct Group {
 }
 
 /// Reads `file` from its start into `text`, and says how many bytes came.
+#[cfg(unix)]
 fn said(file: &File, text: &mut [u8]) -> Option<usize> {
     std::os::unix::fs::FileExt::read_at(file, text, 0).ok()
+}
+
+/// The same without Unix's positional read: the cursor is moved to the start and put back. (Off
+/// Unix there are no control groups, so the files that this is for never open.)
+#[cfg(not(unix))]
+fn said(mut file: &File, text: &mut [u8]) -> Option<usize> {
+    use std::io::{Read, Seek, SeekFrom};
+    let before = file.stream_position().ok()?;
+    file.seek(SeekFrom::Start(0)).ok()?;
+    let read = file.read(text).ok();
+    file.seek(SeekFrom::Start(before)).ok()?;
+    read
 }
 
 fn number(file: &File) -> Option<u64> {
@@ -277,6 +292,21 @@ impl Drop for Wake {
 /// is to end the process. (If `over` returns, the work is waited for and nothing more is looked at.)
 ///
 /// Until then this thread allocates nothing and takes no lock, so a host's work may `fork`.
+#[cfg(target_family = "wasm")]
+pub fn run<T: Send + 'static>(
+    _thread: Builder,
+    _limit: u64,
+    _over: impl FnOnce(u64),
+    work: impl FnOnce(Hold) -> T + Send + 'static,
+) -> std::io::Result<std::thread::Result<T>> {
+    // This build of WebAssembly has one thread. The work runs on it, and nothing watches what the
+    // module holds: its memory cannot pass what the host gives it.
+    let work = std::panic::AssertUnwindSafe(|| work(Hold::default()));
+    Ok(std::panic::catch_unwind(work))
+}
+
+/// [`run`] where there are threads.
+#[cfg(not(target_family = "wasm"))]
 pub fn run<T: Send + 'static>(
     thread: Builder,
     limit: u64,

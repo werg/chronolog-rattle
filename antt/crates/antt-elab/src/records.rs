@@ -1051,7 +1051,7 @@ mod tests {
     fn tmp(name: &str) -> std::path::PathBuf {
         std::env::temp_dir().join(format!(
             "antt-records-{}-{name}.decls.oantt",
-            std::process::id()
+            antt_terms::process_id()
         ))
     }
 

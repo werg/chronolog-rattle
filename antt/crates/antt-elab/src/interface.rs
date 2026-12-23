@@ -17,6 +17,9 @@ pub use antt_formats::archive::listed;
 use antt_formats::archive::{AGAIN, places, summed};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read as _;
+#[cfg(not(unix))]
+use crate::positional::FileExt as _;
+#[cfg(unix)]
 use std::os::unix::fs::FileExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};

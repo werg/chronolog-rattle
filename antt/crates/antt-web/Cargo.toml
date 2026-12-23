@@ -1,0 +1,13 @@
+[package]
+name = "antt-web"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+description = "The antt command for WebAssembly, with the system's allocator"
+
+[[bin]]
+name = "antt"
+path = "src/main.rs"
+
+[dependencies]
+antt-cli = { path = "../antt-cli" }

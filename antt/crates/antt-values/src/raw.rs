@@ -4,6 +4,9 @@
 //! The one file with `unsafe`: memory that is mapped and committed as it is needed, a machine kept with what it borrows, and a
 //! borrow that is lent to it for a call.
 
+#[cfg(target_family = "wasm")]
+use antt_wasm_sys as libc;
+
 use crate::globals::Globals;
 use crate::limit::{Limit, limit, stack_address};
 use crate::machine::{Machine, Memory};
