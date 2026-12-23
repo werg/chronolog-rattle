@@ -1,0 +1,139 @@
+-- How the author of a program shows `Told P`: rules for a program that reads its input to the end, and then answers once.
+--
+-- `heard` is what the program has read, by its own calls. If its reads got the input's next bytes each time, and the last one
+-- got none, then `heard` is the input (`heard_all`). So an answer that is right for what was heard is right for the
+-- input (`answers_once`), and a program that has given no answer yet keeps every promise (`silent`).
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+from RattleDenotation.Platform use Exchange
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from Wasm.Promise use Each, first_bytes
+from WasmBackend.Told use IsServed, Served, Told, given, is_answer, is_input, left_after, next_for, size_asked
+from native.List use drop, get_or, length
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- The bytes that a read got, by its result.
+abbrev pub got : Exchange → List ℕ
+got call = elim call.result [ pos count ↦ first_bytes count (get_or call.received 0 []) | negsuc _ ↦ [] ]
+
+abbrev pub heard : List Exchange → List ℕ
+heard [] = []
+heard (call ∷ later) = cond (is_input call) (got call ++ heard later) (heard later)
+
+-- What is left of the input after the calls.
+abbrev left_by : (input : List ℕ) → List Exchange → List ℕ
+left_by left [] = left
+left_by left (call ∷ later) = left_by (left_after call left) later
+
+append_assoc : (a b c : List ℕ) → (a ++ b) ++ c ≡ a ++ (b ++ c)
+append_assoc [] _ _ = refl
+append_assoc (x ∷ rest) b c = ap (λ l. x ∷ l) (append_assoc rest b c)
+
+append_none : (a : List ℕ) → a ++ [] ≡ a
+append_none [] = refl
+append_none (x ∷ rest) = ap (λ l. x ∷ l) (append_none rest)
+
+-- The first bytes, and what is left after as many as there were.
+in_two : (size : ℕ) (all : List ℕ) → first_bytes size all ++ drop (length (first_bytes size all)) all ≡ all
+in_two zero _ = refl
+in_two (suc _) [] = refl
+in_two (suc size) (x ∷ rest) = ap (λ l. x ∷ l) (in_two size rest)
+
+served_got : (call : Exchange) (left : List ℕ) → IsServed call left → got call ≡ next_for call left
+served_got call left served = rw served.counts served.gets
+
+-- What was heard, and what is left, are the input.
+heard_and_left : (input : List ℕ) (calls : List Exchange) → Served input calls → heard calls ++ left_by input calls ≡ input
+heard_and_left _ [] _ = refl
+heard_and_left input (call ∷ later) (here, there) =
+    by_kind (is_input call) refl (heard_and_left (left_after call input) later there)
+  where
+    by_kind : (kind : Bool) → is_input call ≡ kind
+        → heard later ++ left_by (left_after call input) later ≡ left_after call input
+        → heard (call ∷ later) ++ left_by input (call ∷ later) ≡ input
+    by_kind false other rest = rw other (rw other at rest)
+    by_kind true reads rest =
+        let next = next_for call input in
+        let is_left : left_after call input ≡ drop (length next) input = rw reads refl in
+        let first : heard (call ∷ later) ≡ next ++ heard later = rw (reads, served_got call input (here reads)) refl in
+        ap (λ l. l ++ left_by input (call ∷ later)) first
+          ∙ append_assoc next (heard later) (left_by (left_after call input) later)
+          ∙ ap (λ l. next ++ l) (rest ∙ is_left)
+          ∙ in_two (size_asked call) input
+
+-- ---- One more call
+
+left_by_more : (left : List ℕ) (earlier : List Exchange) (last : Exchange)
+    → left_by left (earlier ++ [ last ]) ≡ left_after last (left_by left earlier)
+left_by_more _ [] _ = refl
+left_by_more left (call ∷ rest) last = left_by_more (left_after call left) rest last
+
+served_before : (left : List ℕ) (earlier : List Exchange) (last : Exchange) → Served left (earlier ++ [ last ])
+    → Served left earlier × (is_input last ≡ true → IsServed last (left_by left earlier))
+served_before _ [] _ (here, _) = (tt, here)
+served_before left (call ∷ rest) last (here, there) =
+    let (before, at_last) = served_before (left_after call left) rest last there in ((here, before), at_last)
+
+given_more : (earlier : List Exchange) (last : Exchange) → given (earlier ++ [ last ]) ≡ given earlier ++ given [ last ]
+given_more [] _ = refl
+given_more (call ∷ rest) last = by_kind (is_answer call) refl (given_more rest last)
+  where
+    by_kind : (kind : Bool) → is_answer call ≡ kind → given (rest ++ [ last ]) ≡ given rest ++ given [ last ]
+        → given (call ∷ rest ++ [ last ]) ≡ given (call ∷ rest) ++ given [ last ]
+    by_kind false other more = rw (other, more) refl
+    by_kind true gives more = rw (gives, more) refl
+
+each_more : (Q : List ℕ → Type 0) (some_first more : List (List ℕ)) → Each Q some_first → Each Q more → Each Q (some_first ++ more)
+each_more _ [] _ _ more = more
+each_more Q (_ ∷ rest) more (here, there) all = (here, each_more Q rest more there all)
+
+-- ---- The input's end
+
+no_more : (size : ℕ) (left : List ℕ) → 0 < size → length (first_bytes size left) ≡ 0 → left ≡ []
+no_more zero _ asks _ = absurd (omega only asks)
+no_more (suc _) [] _ _ = refl
+no_more (suc _) (_ ∷ _) _ none = absurd (omega only none)
+
+-- A read that asks for something and gets nothing has met the input's end. Then the program has heard all of it.
+pub heard_all : (input : List ℕ) (earlier : List Exchange) (last : Exchange)
+    → Served input (earlier ++ [ last ])
+    → is_input last ≡ true → 0 < size_asked last → last.result ≡ pos 0
+    → heard earlier ≡ input
+heard_all input earlier last served reads asks got_none =
+    let (before, at_last) = served_before input earlier last served in
+    let count : length (next_for last (left_by input earlier)) ≡ 0 =
+      ap (λ (n : ℤ). elim n [ pos k ↦ k | negsuc _ ↦ 0 ]) (sym (at_last reads).counts ∙ got_none) in
+    let ended = no_more (size_asked last) (left_by input earlier) asks count in
+    sym (append_none (heard earlier)) ∙ ap (λ l. heard earlier ++ l) (sym ended) ∙ heard_and_left input earlier before
+
+-- ---- What a program may tell
+
+-- As long as it has given no answer.
+pub silent : {P : (input answer : List ℕ) → Type 0} (calls : List Exchange) → given calls ≡ [] → Told P calls
+silent {P} _ none input _ _ = subst (Each (P input)) (sym none) tt
+
+-- One more call that is no answer changes nothing.
+pub told_more : {P : (input answer : List ℕ) → Type 0} (earlier : List Exchange) (last : Exchange)
+    → is_answer last ≡ false → Told P earlier → Told P (earlier ++ [ last ])
+told_more {P} earlier last other told input are served =
+    let none : given [ last ] ≡ [] = rw other refl in
+    subst (Each (P input)) (sym (given_more earlier last ∙ ap (λ l. given earlier ++ l) none))
+      (each_more (P input) (given earlier) [] (told input are (served_before input earlier last served).0) tt)
+
+-- It has read to the end, and gives an answer that is right for what it heard.
+pub answers_once : {P : (input answer : List ℕ) → Type 0} (earlier : List Exchange) (last answer : Exchange)
+    → given (earlier ++ [ last ]) ≡ []
+    → is_input last ≡ true → 0 < size_asked last → last.result ≡ pos 0
+    → (is_answer answer ≡ true → P (heard earlier) (get_or answer.request.sent 0 []))
+    → Told P ((earlier ++ [ last ]) ++ [ answer ])
+answers_once {P} earlier last answer none reads asks got_none right input are served =
+    let before = (served_before input (earlier ++ [ last ]) answer served).0 in
+    let all = heard_all input earlier last before reads asks got_none in
+    subst (Each (P input)) (sym (given_more (earlier ++ [ last ]) answer ∙ ap (λ l. l ++ given [ answer ]) none))
+      (its_own (is_answer answer) refl all)
+  where
+    its_own : (kind : Bool) → is_answer answer ≡ kind → heard earlier ≡ input → Each (P input) (given [ answer ])
+    its_own false other _ = rw other tt
+    its_own true gives all = rw gives (subst (λ i. P i (get_or answer.request.sent 0 [])) all (right gives), tt)
