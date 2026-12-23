@@ -7,6 +7,8 @@
 //! Exit status 0 says: every item of those texts and files was checked, and there was one; no axiom is used that `--allow-axioms` does not name; no file that was read says that
 //! something is missing; each name after `--show` is defined; all that was printed is whole, but for large bodies that no other check used and no axiom's statement reaches (under `--hashes` no text is printed). It does not say that a project is accepted: a module that antt refused may have no file, or an old one.
 #![forbid(unsafe_code)]
+// (a module has no proved kernel, so that what follows on one is never reached)
+#![cfg_attr(target_family = "wasm", allow(unreachable_code))]
 
 mod built_in;
 mod direct;
