@@ -1,0 +1,288 @@
+-- The promise about the module alone: a module that the backend builds from verified crates keeps the
+-- promise (`Wasm.Promise.Keeps`), if the program's own claim says so of its calls (`Told`).
+--
+-- Of a run that hasn't ended, what holds of the optimized program is known under `¬ ¬` only (see
+-- `PlatformOptimized`). So the promise has to be one that follows from its double negation, as every
+-- equation between lists of numbers is (`Stable`).
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌^◌
+from RattleBehavior.Behavior use Shows, Status, has_aborted, has_exited, has_returned, is_deadlocked, is_running
+from RattleDenotation.Platform use Event, SystemRequest, calls_in, replied, requested
+from RattleDenotation.Program use Program
+from RattleGuarantees.Calls use calls_of
+from RattleGuarantees.Crates use CrateCode, link
+from RattleGuarantees.Guarantee use Claim
+from RattleGuarantees.Verified use IsVerified
+from RattleLanguage.Limits use CompilationConfig
+from RattleLanguage.Syntax use FunctionId
+from RattleLanguage.Target use x86_64
+from RattleLinux.SystemCalls use linux_calls
+from RattleLinuxInputs.Inputs use Inputs, linux_loader
+from RattleMachine.Machine use State, halted, running, trace_of
+from RattleMemory.Memory use ThreadId
+from RattleMini.Index use Indices
+use RattleMini.Index as Ix
+from RattleMini.Source use Source
+from Wasm.Fuel use Asked, Since, run_grows
+use Wasm.Interpreter as I
+from Wasm.Interpreter use Host, after_call, out_of_fuel, perform, run
+use Wasm.Step as WS
+from Wasm.Observed use initial, initial_history
+from Wasm.Promise use Answered, Each, Keeps, answers, are_bytes, asked
+use Wasm.Promise as Promise
+from Wasm.Syntax use Function, Module, call, function_in, own
+from native.Bool use ltb
+from Wasm.Valid use is_valid
+from WasmBackend.Loading use AreIndices, no_inputs
+from WasmBackend.Checks use checked_crates, checked_indices
+from WasmBackend.Sinking use sunk_crates, sunk_indices
+from WasmBackend.Proof.Checked use checked_are_indices
+from WasmBackend.Proof.Sunk use sunk_are_indices
+from WasmBackend.Program use Layout, data_bytes, entry, frame_for, functions_of, image, laid, leaf, main_is_first, module_of, numbered, places_in
+from WasmBackend.Bodies use host_types
+from WasmBackend.Helpers use helpers
+from WasmBackend.Words use Frame
+from WasmBackend.Proof.Linking use Listed
+from RattleLanguage.Value use Callee
+from RattleLanguage.Options use only_if
+from RattleLanguage.Proofs.Options use bind_found
+from WasmBackend.Proof.Answers use told_holds
+from WasmBackend.Proof.Asked use asked_meets
+from WasmBackend.Proof.HostHistory use Seen
+from WasmBackend.Proof.PlatformOptimized use
+    ArePassed, KeepsSoFar, WasmKeepsSoFar, module_meets_claim_checked, module_meets_claim_optimized
+use WasmBackend.Proof.PlatformLoader as L
+use WasmBackend.Proof.PlatformSafety as S
+from WasmBackend.Told use Told
+from native.List use get_elem?, length
+from std.Bool use true
+from std.HLevel use ⊥_prop
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ∥∥₁_elim
+from std.Option use some, some-injective
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌≡◌
+
+abbrev pub Stable : ((input answer : List ℕ) → Type 0) → Type 0
+Stable P = (input answer : List ℕ) → ¬ (¬ (P input answer)) → P input answer
+
+each_stable : (Q : List ℕ → Type 0) → ((answer : List ℕ) → ¬ (¬ (Q answer)) → Q answer)
+    → (all : List (List ℕ)) → ¬ (¬ (Each Q all)) → Each Q all
+each_stable _ _ [] _ = tt
+each_stable Q stable (first ∷ rest) never =
+    (stable first (λ no. never (λ all. no all.0)), each_stable Q stable rest (λ no. never (λ all. no all.1)))
+
+-- ---- The module's last function is the entry
+
+entry_is_last : (source : Source) (frame : Frame) (callees : List Callee)
+    → (less : ℕ) × (length (functions_of source frame callees) ≡ suc less)
+        × (get_elem? (functions_of source frame callees) less ≡ some entry)
+unfolding functions_of
+entry_is_last _ _ [] = (0, refl, refl)
+entry_is_last source frame (_ ∷ rest) =
+    let (less, count, is) = entry_is_last source frame rest in
+    (suc less, ap (λ n. suc n) count, is)
+
+pub last_function : (source : Source) (layout : Layout) (m : Module) → module_of source layout ≡ some m
+    → function_in m (length m.imports + length m.functions - 1) ≡ some (own entry)
+unfolding module_of
+last_function source layout m is_module =
+    let (found, _, r1) =
+      bind_found (laid source layout.statics 0 layout.datums (numbered 0 layout.callees leaf)) _ is_module in
+    let (_, _, r1) =
+      bind_found (only_if (ltb (image + found.1 + length layout.callees + 8) (2 ^ 31)) tt) _ r1 in
+    let (_, _, r1) = bind_found (only_if (main_is_first source layout.callees) tt) _ r1 in
+    let (_, _, r1) = bind_found (only_if (Listed source layout found.0) tt) _ r1 in
+    let (bytes, _, r2) =
+      bind_found (data_bytes source layout.statics (places_in found.0) 0 layout.datums) _ r1 in
+    let (_, _, r2) = bind_found (only_if (ltb (image + length bytes + 8) (2 ^ 31)) tt) _ r2 in
+    let same = some-injective _ _ r2 in
+    let frame = frame_for source found.0 in
+    let fs = functions_of source frame layout.callees in
+    let imports_are : m.imports ≡ host_types = ap (λ (mm : Module). mm.imports) (sym same) in
+    let functions_are : m.functions ≡ helpers ++ fs = ap (λ (mm : Module). mm.functions) (sym same) in
+    let (less, count, at_less) = entry_is_last source frame layout.callees in
+    rw (imports_are, functions_are) (at_end fs less count at_less)
+  where
+    at_end : (fs : List Function) (less : ℕ) → length fs ≡ suc less → get_elem? fs less ≡ some entry
+        → function_in (record m { imports = host_types; functions = helpers ++ fs })
+            (length host_types + length (helpers ++ fs) - 1) ≡ some (own entry)
+    at_end fs less count at_less =
+        let place : length host_types + length (helpers ++ fs) - 1 ≡ 9 + less = omega only count in
+        rw place (grind_qf only at_less)
+
+-- ---- What the calls of a trace say
+
+exit_adds_none : (earlier : List Event) (id : ThreadId) (last : SystemRequest)
+    → calls_of (calls_in earlier) ≡ calls_of (calls_in (earlier ++ [ requested id last ]))
+exit_adds_none [] _ _ = refl
+exit_adds_none (requested _ _ ∷ rest) id last = exit_adds_none rest id last
+exit_adds_none (replied _ done_call ∷ rest) id last = ap (λ calls. done_call ∷ calls) (exit_adds_none rest id last)
+exit_adds_none (_ ∷ rest) id last = exit_adds_none rest id last
+
+-- The request to exit has no reply, so what a run shows has the calls of its whole trace.
+shown_calls : {state : State} {status : Status} {shown : List Event} → Shows state status shown
+    → calls_of shown ≡ calls_of (calls_in (trace_of state))
+shown_calls is_running = refl
+shown_calls (is_deadlocked _) = refl
+shown_calls has_aborted = refl
+shown_calls has_returned = refl
+shown_calls (has_exited earlier id last _) = exit_adds_none earlier id last
+
+-- ---- From the theorem
+
+stable_answered : (Q : List ℕ → Type 0) → ((answer : List ℕ) → ¬ (¬ (Q answer)) → Q answer)
+    → (o : I.Outcome) → ¬ (¬ (Answered Q o)) → Answered Q o
+stable_answered Q stable (I.finished s _) = each_stable Q stable (answers s.store.history)
+stable_answered Q stable (I.branching _ s _) = each_stable Q stable (answers s.store.history)
+stable_answered Q stable (I.returning s _) = each_stable Q stable (answers s.store.history)
+stable_answered Q stable (I.trapping t) = each_stable Q stable (answers t.history)
+stable_answered Q stable (I.out_of_fuel t) = each_stable Q stable (answers t.history)
+stable_answered _ _ I.stuck = λ never. never (λ no. no)
+
+mod _ {κ μ} (source : Source) (layout : Layout) (m : Module) (is_module : module_of source layout ≡ some m)
+    (is_for_x86 : source.declarations.target ≡ x86_64) (input : List ℕ)
+    (P : (input answer : List ℕ) → Type 0) (stable : Stable P) (claim : Claim {κ, μ})
+    (says : (shown : List Event) → claim.always shown → Told P (calls_of shown))
+    (are : are_bytes input ≡ true)
+    (same_calls : (S.program source layout m is_module (asked input) is_for_x86).system_calls ≡ linux_calls)
+    where
+  hears : {history : List WS.Event} {trace : List Event}
+      → Seen (S.platform source layout m is_module (asked input) is_for_x86) history trace
+      → Asked (asked input) [] history → Told P (calls_of trace) → Each (P input) (answers history)
+  hears = told_holds (S.platform source layout m is_module (asked input) is_for_x86) P input refl same_calls are
+
+  so_far : (last : State) {trace : List Event} {history : List WS.Event}
+      → trace_of last ≡ trace
+      → Seen (S.platform source layout m is_module (asked input) is_for_x86) history (calls_in trace)
+      → Asked (asked input) [] history
+      → KeepsSoFar (S.program source layout m is_module (asked input) is_for_x86).system_calls claim last
+      → Each (P input) (answers history)
+  so_far (running _ w) {history = history} same seen all_asked kept =
+      each_stable (P input) (stable input) (answers history) λ no.
+        kept λ both. ∥∥₁_elim both.0 ⊥_prop λ always.
+          no (hears seen all_asked (subst (λ t. Told P (calls_of (calls_in t))) same (says _ always)))
+  so_far (halted _ _) {history = history} same seen all_asked (shows, kept) =
+      each_stable (P input) (stable input) (answers history) λ no.
+        ∥∥₁_elim shows ⊥_prop λ (status, shown, it).
+          ∥∥₁_elim (kept status shown it).0 ⊥_prop λ always.
+            no (hears seen all_asked
+              (subst (λ t. Told P (calls_of (calls_in t))) same
+                (subst (λ calls. Told P calls) (shown_calls it) (says shown always))))
+
+  -- The outcome of the entry's body, and what its caller makes of it.
+  shown_answers : {o : I.Outcome} {status : Status} {shown : List Event} (count : ℕ) (caller : WS.State) (outer : WS.Stack)
+      → S.WasmShows source layout m is_module (asked input) is_for_x86 o status shown
+      → Since (asked input) [] o → claim.always shown
+      → Answered (P input) (after_call count caller outer o)
+  unfolding after_call
+  shown_answers _ _ _ (S.WasmShows.aborts _ seen _ _) all_asked always = hears seen all_asked (says _ always)
+  shown_answers _ _ _ (S.WasmShows.calls_exit _ _ seen _) all_asked always = hears seen all_asked (says _ always)
+  shown_answers _ _ _ (S.WasmShows.exits _ _ _ seen _) all_asked always = hears seen all_asked (says _ always)
+
+  spent_answers : (count : ℕ) (caller : WS.State) (outer : WS.Stack) (o : I.Outcome) (t : WS.Store)
+      → o ≡ out_of_fuel t → Each (P input) (answers t.history)
+      → Answered (P input) (after_call count caller outer o)
+  unfolding after_call
+  spent_answers count caller outer _ t is all =
+      subst⁻¹ (λ o. Answered (P input) (after_call count caller outer o)) is all
+
+  pub body_answers : (count : ℕ) (caller : WS.State) (outer : WS.Stack) (o : I.Outcome)
+      → Since (asked input) [] o
+      → WasmKeepsSoFar source layout m is_module (asked input) is_for_x86 claim o
+      → Answered (P input) (after_call count caller outer o)
+  body_answers count caller outer o all_asked (inl ((t, is, trace, (_, last, _, _, same), seen), kept)) =
+      spent_answers count caller outer o t is
+        (so_far last same seen (subst (λ o. Since (asked input) [] o) is all_asked) kept)
+  body_answers count caller outer o all_asked (inr shown) =
+      stable_answered (P input) (stable input) (after_call count caller outer o) λ no.
+        ∥∥₁_elim shown ⊥_prop λ (status, seen, shows, kept).
+          no (shown_answers count caller outer shows all_asked kept.always)
+
+-- ---- The promise
+
+-- The host calls the last function, which runs the entry's body.
+calls_entry : (source : Source) (layout : Layout) (m : Module) → module_of source layout ≡ some m
+    → (h : Host) (fuel : ℕ)
+    → perform h m (suc fuel) (record { store = initial m; locals = [] }) []
+        (call (length m.imports + length m.functions - 1))
+      ≡ after_call 0 (record { store = initial m; locals = [] }) []
+        (run h m fuel (record { store = initial m; locals = [] }) [] entry.body)
+unfolding perform
+calls_entry source layout m is_module h fuel = rw (last_function source layout m is_module) refl
+
+nothing_yet : (m : Module) (input : List ℕ) (P : (input answer : List ℕ) → Type 0)
+    → Answered (P input) (Promise.runs m input 0)
+unfolding perform
+nothing_yet m input P = subst⁻¹ (λ history. Each (P input) (answers history)) (initial_history m) tt
+
+-- A build's module, whatever passes it went through, by what the theorem says of its runs.
+pub module_keeps {κ μ} : (source : Source) (layout : Layout) (m : Module)
+      (is_module : module_of source layout ≡ some m)
+    → (is_for_x86 : source.declarations.target ≡ x86_64)
+    → {P : (input answer : List ℕ) → Type 0} → Stable P → {claim : Claim {κ, μ}}
+    → ((shown : List Event) → claim.always shown → Told P (calls_of shown))
+    → is_valid m ≡ true
+    → ((input : List ℕ) → are_bytes input ≡ true
+      → ((S.program source layout m is_module (asked input) is_for_x86).system_calls ≡ linux_calls)
+        × ((fuel : ℕ) → WasmKeepsSoFar source layout m is_module (asked input) is_for_x86 claim
+            (S.runs source layout m is_module (asked input) is_for_x86 fuel)))
+    → Keeps P m
+module_keeps source layout m is_module is_for_x86 {P} stable {claim} says valid theorem = record {
+  valid = valid;
+  answered = answered;
+}
+  where
+    answered : (input : List ℕ) (fuel : ℕ) → are_bytes input ≡ true → Answered (P input) (Promise.runs m input fuel)
+    answered input zero _ = nothing_yet m input P
+    answered input (suc fuel) are =
+        let (same_calls, keeps) = theorem input are in
+        let began : WS.State = record { store = initial m; locals = [] } in
+        let o = run (asked input) m fuel began [] entry.body in
+        let all_asked : Since (asked input) [] o =
+          subst (λ earlier. Since (asked input) earlier o) (initial_history m)
+            (run_grows (asked input) m fuel began [] entry.body) in
+        subst⁻¹ (Answered (P input)) (calls_entry source layout m is_module (asked input) fuel)
+          (body_answers source layout m is_module is_for_x86 input P stable claim says are same_calls
+            0 began [] o all_asked (keeps fuel))
+
+-- Of verified crates, compiled as written (`as_written`) or after Rattle's own passes.
+pub verified_keeps {κ μ} :
+    {limits : CompilationConfig} {old new : List CrateCode} {it : Indices} {main : FunctionId}
+    {claim : Inputs → Claim {κ, μ}} {P : (input answer : List ℕ) → Type 0}
+    → Stable P
+    → ((shown : List Event) → (claim no_inputs).always shown → Told P (calls_of shown))
+    → IsVerified x86_64 limits linux_calls linux_loader old main claim
+    → ArePassed main (link x86_64 limits linux_calls old) (link x86_64 limits linux_calls new)
+    → (layout : Layout) (m : Module) → module_of (Ix.source_of limits it main) layout ≡ some m
+    → AreIndices limits new it main layout.statics
+    → is_valid m ≡ true
+    → Keeps P m
+verified_keeps {limits = limits} {new = new} {it = it} {main = main} stable says verified passes layout m is_module are_its valid =
+    module_keeps (Ix.source_of limits it main) layout m is_module refl stable says valid λ input are.
+      let same = ap (λ (p : Program). p.system_calls)
+        (L.setting_is_linked limits new it main layout m is_module (asked input) are_its) in
+      (same, module_meets_claim_optimized {new = new} verified passes layout m is_module are_its (asked input)
+        (asked_meets input (S.setting (Ix.source_of limits it main) layout m is_module (asked input) refl) are same))
+
+-- And after the backend's own two, as `OPTIMIZE=1` builds.
+pub verified_keeps_checked {κ μ} :
+    {limits : CompilationConfig} {old new : List CrateCode} {it : Indices} {main : FunctionId}
+    {claim : Inputs → Claim {κ, μ}} {P : (input answer : List ℕ) → Type 0}
+    → Stable P
+    → ((shown : List Event) → (claim no_inputs).always shown → Told P (calls_of shown))
+    → IsVerified x86_64 limits linux_calls linux_loader old main claim
+    → ArePassed main (link x86_64 limits linux_calls old) (link x86_64 limits linux_calls new)
+    → (layout : Layout) (m : Module)
+    → module_of (Ix.source_of limits (checked_indices (sunk_indices it)) main) layout ≡ some m
+    → AreIndices limits new it main layout.statics
+    → is_valid m ≡ true
+    → Keeps P m
+verified_keeps_checked {limits = limits} {new = new} {it = it} {main = main} stable says verified passes layout m is_module
+      are_its valid =
+    let source = Ix.source_of limits (checked_indices (sunk_indices it)) main in
+    module_keeps source layout m is_module refl stable says valid λ input are.
+      let same = ap (λ (p : Program). p.system_calls)
+        (L.setting_is_linked limits (checked_crates (sunk_crates new)) (checked_indices (sunk_indices it)) main layout m
+          is_module (asked input) (checked_are_indices (sunk_are_indices are_its))) in
+      (same, module_meets_claim_checked {new = new} verified passes layout m is_module are_its (asked input)
+        (asked_meets input (S.setting source layout m is_module (asked input) refl) are same))

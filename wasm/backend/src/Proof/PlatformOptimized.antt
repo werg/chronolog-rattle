@@ -750,13 +750,14 @@ KeepsLimit table (some Allowed) shown =
     → ∥ RequestsOnly table (λ operation. may operation ≡ true) shown ∥₁
 
 -- What a run has shown so far keeps `always` and the limit: of a run that has halted, for what it
--- shows, and of one that hasn't, under `¬ ¬`.
+-- shows, and of one that hasn't, under `¬ ¬`. One that has halted does show something.
 abbrev pub KeepsSoFar {κ μ} : (table : String → Option SystemCall) → Claim {κ, μ} → State → Type κ
 KeepsSoFar table claim (running _ w) =
     ¬ (¬ (∥ claim.always (calls_in w.trace) ∥₁ × KeepsLimit table claim.limit (calls_in w.trace)))
 KeepsSoFar table claim (halted outcome trace) =
-    (status : Status) (shown : List Event) → Shows (halted outcome trace) status shown
-    → ∥ claim.always shown ∥₁ × KeepsLimit table claim.limit shown
+    ∥ ((status : Status) × (shown : List Event) × Shows (halted outcome trace) status shown) ∥₁
+    × ((status : Status) (shown : List Event) → Shows (halted outcome trace) status shown
+      → ∥ claim.always shown ∥₁ × KeepsLimit table claim.limit shown)
 
 limit_had : (program : Program) (main : Invocation) (limit : Option (Builtin → Type 0))
     (trace : List Event)
@@ -780,9 +781,10 @@ ended_keeps {κ μ} : {program : Program} {main : FunctionId} {claim : Claim {κ
     → EndsAsClaimed program main claim → Starts program (main_call main) first
     → Steps program first (halted outcome trace)
     → KeepsSoFar program.system_calls claim (halted outcome trace)
-ended_keeps {program} {main} {claim} {first} correct starts steps _ _ shows =
-    (correct.always (first, starts, steps) shows,
-      limit_ended program (main_call main) claim.limit correct.keeps_limit (first, starts, steps) shows)
+ended_keeps {program} {main} {claim} {first} {outcome} {trace} correct starts steps =
+    (∥∥₁_map (correct.ends_well outcome trace (first, starts, steps)) (can_show claim outcome trace),
+      λ _ _ shows. (correct.always (first, starts, steps) shows,
+        limit_ended program (main_call main) claim.limit correct.keeps_limit (first, starts, steps) shows))
 
 -- Of a run of the copy that hasn't halted, what `IsCorrect` says of the original's.
 running_keeps {κ μ} : {old new : Program} {main : FunctionId} {claim : Claim {κ, μ}}
