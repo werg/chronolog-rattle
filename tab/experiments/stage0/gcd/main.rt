@@ -1,0 +1,10 @@
+// A Rattle program that uses nothing but `core`: the greatest common divisor of 1071 and 462,
+// by Euclid's algorithm. It returns it as its exit status, which should be 21.
+
+fn gcd(a: u32, b: u32) -> u32 {
+    if b == 0 { a } else { gcd(b, a % b) }
+}
+
+fn main() -> u8 {
+    gcd(1071, 462) as u8
+}

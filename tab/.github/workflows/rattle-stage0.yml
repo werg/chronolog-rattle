@@ -1,0 +1,74 @@
+# An experiment, apart from the page: upstream's stage 0 compiles a small Rattle program with
+# nothing but a native antt, Bash and the GNU tools, and the program is run. It records what each
+# run of antt costs. Two programs: one that uses upstream's `core`, and one that uses no library,
+# over a `core` with nothing in it. Started by hand from the Actions tab.
+name: rattle-stage0
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  stage0:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      matrix:
+        # Stage 0 first checks the proof of its backend. "skipped" removes that one check, to see
+        # what the rest costs if the proof does not fit on this machine.
+        proof: [checked, skipped]
+        program: [gcd, twenty-one]
+    env:
+      SOURCE: ${{ github.workspace }}/rattle
+      TIMES: ${{ github.workspace }}/out/times.tsv
+      JOBS: 4
+      JOB_MEMORY: 3
+    steps:
+      - uses: actions/checkout@v7
+      - name: Upstream's sources, at the commit the page is built from
+        run: |
+          git init -q "$SOURCE" && cd "$SOURCE"
+          git fetch -q --depth 1 https://github.com/anthropics/rattle 3237c1496bb7566637d2bacf51c67d8c984d4e56
+          git checkout -q FETCH_HEAD
+      - name: A native antt
+        run: |
+          cd "$SOURCE/antt"
+          cargo build --locked --release --package antt \
+            --config profile.release.lto=false --config profile.release.codegen-units=16
+          nproc; free -g | head -2
+      - name: Leave out the check of the backend's proof
+        if: matrix.proof == 'skipped'
+        run: sed -i '/proof\/src\/Theorem.antt/,+1d' "$SOURCE/rattle/reference/stage0/stage0.sh"
+      - name: Compile the program with antt alone
+        run: |
+          command -v /usr/bin/time > /dev/null || sudo apt-get install -y time
+          mkdir -p out
+          core=$SOURCE/rattle/library/core/src/lib.rt
+          [ "${{ matrix.program }}" = gcd ] || core=$PWD/experiments/stage0/empty-core/lib.rt
+          printf 'core %s\napp %s\n' "$core" "$PWD/experiments/stage0/${{ matrix.program }}/main.rt" > out/crates
+          export ANTT_REAL=$SOURCE/antt/target/release/antt ANTT=$PWD/experiments/stage0/timed-antt.sh WORK=$PWD/work
+          time "$SOURCE/rattle/reference/stage0/stage0.sh" --unproved out/crates out/app
+      - name: Run it
+        run: |
+          ls -l out/app; file out/app; sha256sum out/app
+          status=0; out/app || status=$?
+          echo "exit status: $status"
+          [ "$status" = 21 ]
+      - name: What it cost
+        if: always()
+        run: |
+          experiments/stage0/summary.sh "$TIMES" || true
+          echo; echo "The ten runs that took the most memory (seconds, KB, arguments):"
+          sort -t "$(printf '\t')" -k2,2nr "$TIMES" | head -10 || true
+          du -sh work 2> /dev/null || true
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: stage0-${{ matrix.program }}-${{ matrix.proof }}
+          path: |
+            out
+            work/src
+            work/*.log

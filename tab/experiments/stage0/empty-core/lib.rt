@@ -1,0 +1,2 @@
+//! A `core` with nothing in it: stage 0 wants a first crate of that name, and the three-line
+//! program beside it uses nothing from it.
