@@ -1,0 +1,87 @@
+-- The host that `Wasm.Promise` fixes keeps the contract that the backend's theorem asks of a host
+-- (`Host.HostContract`). So what a program's proof gives for every such host holds of that one.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.String use String
+from RattleDenotation.Platform use Event, Exchange, SystemCall
+from RattleIntegers.Integer use negsuc
+from RattleLanguage.Options use all, bind, find, is_some
+from RattleLanguage.Syntax use AbortKind, heap_overflow, stack_overflow, table_overflow, type_overflow, user_abort
+from RattleLinux.Calls use Entry, allowed
+from RattleLinux.SystemCalls use linux_calls, meaning, same_name
+from RattleCallTable.Abi.Sysno use Sysno, number
+from Wasm.Interpreter use Host, Reply
+from Wasm.Memory use page_size
+from Wasm.Promise use asked, fresh, has_room, least, most_pages, pages_for
+use Wasm.Memory as WM
+use Wasm.Step as WS
+from Wasm.Syntax use i64_of
+from WasmBackend.Bodies use exit_number, host_index, maps, remaps, trap_host, unmaps
+from WasmBackend.Proof.Host use Fresh
+from native.Bool use eqb, leb, ltb
+from native.List use get_or
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, ◌≡◌
+
+mod _ (input : List ℕ) (history : List WS.Event) (wasm : WM.Memory) where
+  abbrev start : ℕ
+  start = wasm.pages * page_size
+
+  -- Pages past the old ones, for `size` bytes, are fresh.
+  pages_are_fresh : (size : ℕ) (bytes : ℕ → ℕ)
+      → has_room wasm size ≡ true
+      → ((a : ℕ) → a < start → bytes a ≡ wasm.bytes a)
+      → Fresh wasm (record { pages = wasm.pages + pages_for size; bytes = bytes }) start size
+  pages_are_fresh size bytes room same = record {
+    not_null = grind_qf only room;
+    at_page = grind_qf;
+    past = omega;
+    inside = omega;
+    small = grind_qf only room;
+    keeps = same;
+  }
+
+  abbrev Mapped : (size : ℕ) → Type 0
+  Mapped size =
+      (asked input history (host_index maps) [ i64_of size ] wasm
+        ≡ some (record { results = [ i64_of 0 ]; received = wasm }))
+      ⊎ ((address : ℕ) × (received : WM.Memory)
+        × (asked input history (host_index maps) [ i64_of size ] wasm
+            ≡ some (record { results = [ i64_of address ]; received = received }))
+        × Fresh wasm received address size
+        × ((a : ℕ) → address ≤ a → a < address + size → received.bytes a ≡ 0))
+
+  maps_by : (size : ℕ) (room : Bool) → has_room wasm size ≡ room → Mapped size
+  maps_by size false no = inl (rw no)
+  maps_by size true yes =
+      inr (start, fresh wasm (pages_for size), rw yes,
+        pages_are_fresh size _ yes (λ a before. grind_qf only before),
+        λ a after _. grind_qf only after)
+
+  pub asked_maps : (size : ℕ) → size < 2 ^ 64 → Mapped size
+  asked_maps size _ = maps_by size (has_room wasm size) refl
+
+  pub asked_stops : (kind : AbortKind) → asked input history (host_index (trap_host kind)) [] wasm ≡ none
+  asked_stops user_abort = refl
+  asked_stops stack_overflow = refl
+  asked_stops heap_overflow = refl
+  asked_stops type_overflow = refl
+  asked_stops table_overflow = refl
+
+-- ---- The table of calls
+
+-- Only the exit's row exits, and every other one allows ENOSYS, whatever came before.
+abbrev Allows : Entry → Option SystemCall → Type 0
+Allows _ none = Prim.Unit.Unit {0}
+Allows it (some row) =
+    (row.exits ≡ eqb (number it.1) exit_number)
+    × (row.exits ≡ false → (trace : List Event) (call : Exchange)
+      → call.result ≡ negsuc 37 → row.allows trace call ≡ true)
+
+-- Each entry's number is the exit's only if its call is.
+numbers_differ : all (λ (it : Entry). eqb (eqb (number it.1) exit_number) (same_name it.0 "exit_group")) allowed ≡ true
+unfolding RattleCallTable.Abi.Sysno.number RattleCallTable.Abi.Sysno.numbers
+numbers_differ = refl

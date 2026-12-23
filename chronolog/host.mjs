@@ -3,7 +3,7 @@
 //
 // A module starts afresh for each input, so an answer depends on the module and the input alone.
 
-const page = 65536, mostPages = 1024;
+const page = 65536, mostPages = 1024, mostBytes = 1n << 30n;
 
 class End extends Error {}
 
@@ -28,7 +28,12 @@ export function asker(module, pages) {
       0: ends,
       1: ends,
       2: (number, file, address, size) => {
-        // `file` is the word of an unsigned 32-bit number, or an exit's status.
+        // An exit's `file` is its status.
+        if (number === 231n) {
+          status = Number(file & 255n);
+          return ends();
+        }
+        if (size > mostBytes) return -38n; // ENOSYS
         if (number === 0n && file === 0n) {
           const next = input.subarray(taken, taken + Number(size));
           new Uint8Array(memory.buffer).set(next, Number(address));
@@ -39,9 +44,7 @@ export function asker(module, pages) {
           answers.push(new Uint8Array(memory.buffer, Number(address), Number(size)).slice());
           return size;
         }
-        if (number !== 231n) return -38n; // ENOSYS
-        status = Number(file & 255n);
-        return ends();
+        return -38n;
       },
       3: (size) => BigInt(map(size)),
       4: () => 0n,

@@ -43,27 +43,40 @@ pub data Request : Type 0 where
   -- Any other call of Linux's.
   refused : Request
 
+-- The most bytes in one request. A memory holds fewer.
+abbrev pub most_bytes : ℕ
+most_bytes = 2 ^ 30
+
+abbrev pub system_request : (number file address size : ℕ) → Request
+system_request number file address size =
+    let is_small = leb size most_bytes in
+    cond (eqb number 231) ends
+      (cond (eqb number 0 && eqb file 0 && is_small) (reads address size)
+        (cond (eqb number 1 && eqb file 1 && is_small) (gives address size) refused))
+
+abbrev pub word : Value → ℕ
+word (i64_of n) = n
+word _ = 0
+
+-- The word at a place of a stack.
+abbrev pub word_at : Stack → (place : ℕ) → ℕ
+word_at arguments place = word (get_or arguments place (i64_of 0))
+
 abbrev pub request : (function : ℕ) → Stack → Request
-request 2 (_ ∷ _ ∷ _ ∷ i64_of size ∷ i64_of address ∷ i64_of file ∷ i64_of number ∷ []) =
-    cond (eqb number 0 && eqb file 0) (reads address size)
-      (cond (eqb number 1 && eqb file 1) (gives address size) (cond (eqb number 231) ends refused))
-request 3 (i64_of size ∷ []) = maps size
-request 4 _ = unmaps
-request 5 (i64_of new_size ∷ i64_of size ∷ i64_of address ∷ []) = moves address size new_size
-request _ _ = ends
+request function arguments =
+    let at = word_at arguments in
+    cond (eqb function 2) (system_request (at 6) (at 5) (at 4) (at 3))
+      (cond (eqb function 3) (maps (at 0))
+        (cond (eqb function 4) unmaps
+          (cond (eqb function 5) (moves (at 2) (at 1) (at 0)) ends)))
 
 -- ---- What the host does
-
--- The first word of a reply.
-abbrev pub word_in : Stack → ℕ
-word_in (i64_of n ∷ _) = n
-word_in _ = 0
 
 -- How much of the input a program has had, by what it asked before.
 abbrev pub taken : List Event → ℕ
 taken [] = 0
 taken (it ∷ earlier) = elim (request it.function it.arguments) [
-  | reads _ _ ↦ word_in it.results + taken earlier
+  | reads _ _ ↦ word_at it.results 0 + taken earlier
   | _ ↦ taken earlier
 ]
 
@@ -139,7 +152,7 @@ answers (it ∷ earlier) = elim (request it.function it.arguments) [
 ]
 
 abbrev pub Each : (List ℕ → Type 0) → List (List ℕ) → Type 0
-Each _ [] = Prim.Unit.Unit {0}
+Each _ [] = Unit {0}
 Each P (first ∷ rest) = P first × Each P rest
 
 -- An outcome that the interpreter has no history for shows a fault in the module, and keeps nothing.
@@ -151,6 +164,10 @@ Answered P (trapping t) = Each P (answers t.history)
 Answered P (out_of_fuel t) = Each P (answers t.history)
 Answered _ stuck = ⊥
 
+abbrev pub are_bytes : List ℕ → Bool
+are_bytes [] = true
+are_bytes (first ∷ rest) = ltb first 256 && are_bytes rest
+
 -- The module's last function is the one that the host calls. It takes nothing, and gives nothing back.
 abbrev pub runs : Module → (input : List ℕ) (fuel : ℕ) → Outcome
 runs m input fuel =
@@ -159,4 +176,4 @@ runs m input fuel =
 
 pub record Keeps (P : (input answer : List ℕ) → Type 0) (m : Module) : Type 0 where
   pub valid : is_valid m ≡ true
-  pub answered : (input : List ℕ) (fuel : ℕ) → Answered (P input) (runs m input fuel)
+  pub answered : (input : List ℕ) (fuel : ℕ) → are_bytes input ≡ true → Answered (P input) (runs m input fuel)
