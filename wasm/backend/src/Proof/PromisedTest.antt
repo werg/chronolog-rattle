@@ -1,0 +1,68 @@
+-- A test of what the backend's theorem says (`PlatformOptimized.WasmKeepsSoFar`, by which a module keeps its promise): of the
+-- wrong module of `Wasm.PromiseTest`, which reads a byte and gives another one, it would be false.
+--
+-- `module_meets_claim` once held for no host that hands out input. It then said nothing of such a program, and
+-- nothing in the proof showed that. If its conclusion, or a claim's meaning (`Told`), were weakened so far again that a
+-- wrong module passed, this file would no longer check.
+
+from RattleDenotation.Platform use Event
+from RattleGuarantees.Calls use calls_of
+from RattleGuarantees.Guarantee use Claim
+from RattleLanguage.Target use x86_64
+from RattleLinux.SystemCalls use linux_calls
+from RattleMini.Source use Source
+from Wasm.Fuel use Since, run_grows
+from Wasm.Interpreter use Outcome, run
+from Wasm.Observed use initial, initial_history
+from Wasm.Promise use Answered, answers, asked
+from Wasm.PromiseTest use First, module_with, wrong
+from Wasm.Step use State
+from Wasm.Syntax use Code, Module
+from WasmBackend.Program use Layout, module_of
+from WasmBackend.Proof.PlatformOptimized use WasmKeepsSoFar
+use WasmBackend.Proof.PlatformSafety as S
+from WasmBackend.Proof.Promised use Stable, body_answers, stable_lists
+from WasmBackend.Told use Told
+from native.List use get_elem?
+from std.List use List, [], ◌∷◌
+from std.Option use none, some
+from std.Path use refl, subst, ◌≡◌
+
+began : State
+began = record { store = initial wrong; locals = [ Wasm.Syntax.Value.i64_of 0 ] }
+
+body : Code
+unfolding wrong module_with
+body = elim (get_elem? wrong.functions 0) [ some f ↦ f.body | none ↦ Wasm.Syntax.done ]
+
+-- The run of the wrong module, whose input begins with 7: it gives 8.
+pub ran : Outcome
+ran = run (asked [ 7, 8 ]) wrong 99 began [] body
+
+stable_first : Stable First
+unfolding First
+stable_first _ answer = stable_lists answer _
+
+-- It isn't stuck, and it has given an answer, a wrong one.
+gives_8 : elim ran [ Outcome.finished s _ ↦ answers s.store.history | _ ↦ [] ] ≡ [ [ 8 ] ]
+unfolding ran began body wrong module_with Wasm.PromiseTest.hosts Wasm.Interpreter.run Wasm.Interpreter.perform Wasm.Interpreter.compute Wasm.Interpreter.after_call Wasm.Interpreter.after_host Wasm.Interpreter.after_label Wasm.Observed.initial Wasm.Observed.with_segments
+gives_8 = refl
+
+ran_is_wrong : ¬ (Answered (First [ 7, 8 ]) (Wasm.Interpreter.after_call 0 began [] ran))
+unfolding ran began body wrong module_with Wasm.PromiseTest.hosts First Wasm.Interpreter.run Wasm.Interpreter.perform Wasm.Interpreter.compute Wasm.Interpreter.after_call Wasm.Interpreter.after_host Wasm.Interpreter.after_label Wasm.Observed.initial Wasm.Observed.with_segments
+ran_is_wrong kept = cc only kept.0
+
+-- So it is no run of any module that the backend builds from a program with a claim that says `First`.
+pub theorem_excludes_it {κ μ} : (source : Source) (layout : Layout) (m : Module)
+      (is_module : module_of source layout ≡ some m) (is_for_x86 : source.declarations.target ≡ x86_64)
+      (claim : Claim {κ, μ})
+    → ((shown : List Event) → claim.always shown → Told First (calls_of shown))
+    → (S.program source layout m is_module (asked [ 7, 8 ]) is_for_x86).system_calls ≡ linux_calls
+    → ¬ (WasmKeepsSoFar source layout m is_module (asked [ 7, 8 ]) is_for_x86 claim ran)
+unfolding ran began
+theorem_excludes_it source layout m is_module is_for_x86 claim says same_calls keeps =
+    ran_is_wrong
+      (body_answers source layout m is_module is_for_x86 [ 7, 8 ] First stable_first claim says refl same_calls 0 began [] ran
+        (subst (λ earlier. Since (asked [ 7, 8 ]) earlier ran) (initial_history wrong)
+          (run_grows (asked [ 7, 8 ]) wrong 99 began [] body))
+        keeps)

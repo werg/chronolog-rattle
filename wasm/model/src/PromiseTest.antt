@@ -12,7 +12,7 @@ from std.List use List, [], ◌∷◌
 from std.Path use refl, ◌≡◌
 
 -- The backend's six functions of the host.
-hosts : List FunctionType
+unfoldable pub hosts : List FunctionType
 hosts =
   [ plain, plain,
     record {
@@ -24,7 +24,7 @@ hosts =
     record { parameters = [ int i64, int i64, int i64 ]; results = [ int i64 ] } ]
 
 -- Reads up to one byte to address 16, does `between`, and gives as many bytes from there.
-module_with : (between : Code) → Module
+unfoldable pub module_with : (between : Code) → Module
 module_with between = record {
   imports = hosts;
   functions = [ record {
@@ -48,14 +48,14 @@ unfolding module_with hosts
 right = module_with done
 
 -- Adds 1 to the byte before it gives it.
-wrong : Module
+unfoldable pub wrong : Module
 unfolding module_with hosts
 wrong = module_with
     (const (i32_of 16) ⨾ const (i32_of 16) ⨾ load i32 bits8 unsigned 0 ⨾ const (i32_of 1) ⨾ binary i32 add
     ⨾ store i32 bits8 0 ⨾ done)
 
 -- The first byte of the input, or nothing if there is none.
-First : (input answer : List ℕ) → Type 0
+unfoldable pub First : (input answer : List ℕ) → Type 0
 First input answer = answer ≡ first_bytes 1 input
 
 history_of : Outcome → List Event

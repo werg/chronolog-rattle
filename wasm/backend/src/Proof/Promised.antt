@@ -54,6 +54,7 @@ from WasmBackend.Proof.PlatformOptimized use
 use WasmBackend.Proof.PlatformLoader as L
 use WasmBackend.Proof.PlatformSafety as S
 from WasmBackend.Told use Told
+from native.Decide use ℕ_discrete
 from native.List use get_elem?, length
 from std.Bool use true
 from std.HLevel use ⊥_prop
@@ -70,6 +71,19 @@ each_stable : (Q : List ℕ → Type 0) → ((answer : List ℕ) → ¬ (¬ (Q a
 each_stable _ _ [] _ = tt
 each_stable Q stable (first ∷ rest) never =
     (stable first (λ no. never (λ all. no all.0)), each_stable Q stable rest (λ no. never (λ all. no all.1)))
+
+stable_ℕ : (a b : ℕ) → ¬ (¬ (a ≡ b)) → a ≡ b
+stable_ℕ a b never = elim (ℕ_discrete a b) [ yes same ↦ same | no differ ↦ absurd (never differ) ]
+
+-- Every equation between lists of numbers is stable.
+pub stable_lists : (a b : List ℕ) → ¬ (¬ (a ≡ b)) → a ≡ b
+stable_lists [] [] _ = refl
+stable_lists [] (_ ∷ _) never = absurd (never λ is. cc only is)
+stable_lists (_ ∷ _) [] never = absurd (never λ is. cc only is)
+stable_lists (x ∷ xs) (y ∷ ys) never =
+    let first = stable_ℕ x y (λ no. never λ is. no (cc only is)) in
+    let rest = stable_lists xs ys (λ no. never λ is. no (cc only is)) in
+    cc only (first, rest)
 
 -- ---- The module's last function is the entry
 
