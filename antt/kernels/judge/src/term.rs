@@ -10,7 +10,8 @@ use crate::globals::{ConId, DataId, DefId, RecId, SymId};
 use crate::limit::{Grown, filled};
 use crate::limit::{Limit, Meter, limit};
 use crate::raw::{Apart, Chunk, LONGEST, Near, Table, Words, as_words, words_as, zeroed};
-use std::hash::{BuildHasher, RandomState};
+use crate::hash::RandomState;
+use std::hash::BuildHasher;
 use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering::*};
 use std::sync::{Arc, Mutex, RwLock, RwLockReadGuard};
 
@@ -275,7 +276,7 @@ impl Terms {
             growing: Mutex::default(),
             spare: Mutex::default(),
             pens: AtomicUsize::new(0),
-            seed: RandomState::new().hash_one(0) as u32,
+            seed: RandomState::default().hash_one(0) as u32,
             words,
             table: std::array::from_fn(|_| Apart(RwLock::new(table.clone()))),
             taken: Apart(AtomicUsize::new(0)),

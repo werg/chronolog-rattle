@@ -69,6 +69,7 @@ dependencies = [
  "antt-proved",
  "antt-terms",
  "antt-text",
+ "antt-wasm-sys",
  "mimalloc",
 ]
 
@@ -122,6 +123,7 @@ name = "antt-image"
 version = "0.0.0"
 dependencies = [
  "antt-core",
+ "chronolog-self-image",
 ]
 
 [[package]]
@@ -230,6 +232,7 @@ dependencies = [
  "antt-ide",
  "antt-judge",
  "antt-terms",
+ "antt-wasm-sys",
 ]
 
 [[package]]
@@ -278,6 +281,10 @@ dependencies = [
  "find-msvc-tools",
  "shlex",
 ]
+
+[[package]]
+name = "chronolog-self-image"
+version = "0.0.0"
 
 [[package]]
 name = "find-msvc-tools"

@@ -220,7 +220,8 @@ impl Words {
         let few = |k: usize| Some((FEW, most, map(roomy(first + k)?, mapped(FEW))?));
         let fits = |k: u32| Some((most >> k, most >> k, map(0, mapped(most >> k))?));
         let (len, most, base) = (short.then(|| (0..2048).find_map(few)).flatten())
-            .or_else(|| (2 * u32::from(short)..most.ilog2()).find_map(fits))
+            // (at 32 bits none of them can grow, so the first that fits is as large as it was asked for)
+            .or_else(|| (2 * u32::from(short && roomy(0).is_some())..most.ilog2()).find_map(fits))
             .unwrap_or_else(|| limit(Limit::Memory));
         let low = (len / 4).min(1 << 23);
         Words {

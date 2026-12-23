@@ -24,8 +24,14 @@ use antt_text::session::MOST_NODES_AS_A_TREE;
 use antt_text::straight::{Declared, File, Item, Sends, Target, Told};
 use antt_text::words::{in_words, of_rent};
 use antt_text::{Item as Read, Session};
-use std::collections::{BTreeSet, HashMap, HashSet};
-use std::hash::{BuildHasher, RandomState};
+#[cfg(target_family = "wasm")]
+use antt_wasm_sys::{HashMap, HashSet, RandomState};
+use std::collections::BTreeSet;
+#[cfg(not(target_family = "wasm"))]
+use std::collections::{HashMap, HashSet};
+use std::hash::BuildHasher;
+#[cfg(not(target_family = "wasm"))]
+use std::hash::RandomState;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::*};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, RwLock};
@@ -342,7 +348,7 @@ impl<'a> All<'a> {
     fn for_names(&self, here: &Here, names: BTreeSet<&str>) -> Vec<(u32, Option<Sends>)> {
         let named = names.into_iter().flat_map(|it| self.declare(it));
         let mut work = Vec::from_iter(named.map(|it| (it.0, false)));
-        let (mut met, mut all) = (HashSet::new(), Vec::new());
+        let (mut met, mut all): (HashSet<_>, _) = (HashSet::default(), Vec::new());
         while let Some((who, below_it_done)) = work.pop() {
             if below_it_done || table(self.item(who).1) == 0 {
                 all.push((who, None));
@@ -604,7 +610,7 @@ impl<'a> All<'a> {
         owed.sort_by_key(|&it| (self.item(it).0.rank, it));
         // Each comes before those that it rests on. So the kernel got each only when all that could open it had been checked.
         let ids = Vec::from_iter(last.iter().map(|&it| self.id(it)));
-        let (mut height, mut layers) = (HashMap::new(), Vec::<Vec<_>>::new());
+        let (mut height, mut layers): (HashMap<_, _>, _) = (HashMap::default(), Vec::<Vec<_>>::new());
         for who in with_all_below(self, &ids)
             .into_iter()
             .filter_map(|it| self.who(it))

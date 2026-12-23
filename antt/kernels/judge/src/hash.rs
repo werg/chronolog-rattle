@@ -5,6 +5,11 @@
 
 use std::hash::{BuildHasher, BuildHasherDefault, Hasher};
 
+#[cfg(target_family = "wasm")]
+pub use antt_wasm_sys::RandomState;
+#[cfg(not(target_family = "wasm"))]
+pub use std::hash::RandomState;
+
 pub type Map<K, V> = std::collections::HashMap<K, V, BuildHasherDefault<Words>>;
 pub type Set<K> = std::collections::HashSet<K, BuildHasherDefault<Words>>;
 
@@ -31,7 +36,7 @@ impl Hasher for Words {
 
 /// Odd multipliers that no text can know, for a table whose keys a text may choose.
 pub fn drawn<const N: usize>() -> [u64; N] {
-    let state = std::hash::RandomState::new();
+    let state = RandomState::default();
     std::array::from_fn(|k| state.hash_one(k) | 1)
 }
 

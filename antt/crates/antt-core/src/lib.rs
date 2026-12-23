@@ -105,7 +105,14 @@ struct Asked {
 type More = &'static [(&'static str, Maker)];
 
 fn asked(more: More) -> Result<Asked, Failed> {
-    let (mut it, mut args) = (Asked::default(), std::env::args_os().skip(1));
+    asked_in(more, std::env::args_os().skip(1))
+}
+
+fn asked_in(
+    more: More,
+    mut args: impl Iterator<Item = std::ffi::OsString>,
+) -> Result<Asked, Failed> {
+    let mut it = Asked::default();
     let text = |a: std::ffi::OsString| {
         a.into_string()
             .map_err(|a| (2, format!("{a:?} is not UTF-8")))

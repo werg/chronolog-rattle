@@ -9,7 +9,7 @@
 //! no words here: the command `antt-core`, given both archives, finds them.
 
 use crate::direct::{self, All, Fell, Here};
-use crate::{Asked, Begun, Failed, asked, before, begin, built_in, files, one_line, say, tell};
+use crate::{Asked, Begun, Failed, asked, asked_in, before, begin, built_in, files, one_line, say, tell};
 use antt_terms::store::{ResourceLimitExceeded, catch_resource_limit};
 use antt_terms::{Globals, StackBudget};
 use antt_text::door;
@@ -142,11 +142,13 @@ fn ended(work: impl FnOnce() -> Result<(), Failed>) -> u8 {
 }
 
 /// Checks the library, and keeps it. What is missing or has no proof is told by the check.
-pub fn load(bytes: &[u8]) -> u8 {
+///
+/// The options are the command's words, with the library's name last.
+pub fn load(options: impl Iterator<Item = std::ffi::OsString>, bytes: &[u8]) -> u8 {
     std::panic::set_hook(Box::new(|_| ()));
     LOADED.take();
     ended(|| {
-        let asked = asked(&[])?;
+        let asked = asked_in(&[], options)?;
         LOADED.set(Some(begin_with(asked, bytes)?));
         say("loaded".into())
     })

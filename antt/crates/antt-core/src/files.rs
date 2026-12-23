@@ -12,7 +12,11 @@ use antt_text::checksum::Xxh64;
 use antt_text::names::text_name;
 use antt_text::session::Body;
 use antt_text::{FrontErrorKind, Pool, Session};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+#[cfg(target_family = "wasm")]
+use antt_wasm_sys::HashMap;
+#[cfg(not(target_family = "wasm"))]
+use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::panic::resume_unwind;
 use std::path::{Path, PathBuf};
@@ -413,7 +417,7 @@ impl Input<'_> {
     pub fn check_in_layers(&self, g: &mut Globals, pool: &Pool) -> Result<(), Failed> {
         let (at, all) = (self.at, &self.modules);
         // (the order is a guess: under a wrong one a name is not found, and the load is refused)
-        let (mut declares, mut uses) = (HashMap::<_, Vec<_>>::new(), Vec::new());
+        let (mut declares, mut uses) = (HashMap::<_, Vec<_>>::default(), Vec::new());
         for (k, (head, file)) in all.iter().enumerate() {
             let (own, named) = names_in(&head.items).map_err(|e| (1, format!("{file}: {e}")))?;
             let is_under = |name: &&str| {

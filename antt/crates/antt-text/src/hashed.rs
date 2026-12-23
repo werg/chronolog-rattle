@@ -62,7 +62,10 @@ pub struct Set<T, S = FixedState>(HashSet<T, S>);
 /// `std`'s hasher, seeded anew in every process: for a table whose keys a TEXT chooses (names,
 /// strings). On the fixed hasher a text can choose forty thousand names with one hash, and then
 /// every lookup walks them all (see the module).
+#[cfg(not(target_family = "wasm"))]
 pub type Seeded = std::collections::hash_map::RandomState;
+#[cfg(target_family = "wasm")]
+pub type Seeded = antt_wasm_sys::RandomState;
 
 /// A [`Map`] keyed on what a text chooses.
 pub type TextMap<K, V> = Map<K, V, Seeded>;

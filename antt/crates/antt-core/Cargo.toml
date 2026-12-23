@@ -34,3 +34,6 @@ path = "tests/with_elab/main.rs"
 
 [lints]
 workspace = true
+
+[target.'cfg(target_family = "wasm")'.dependencies]
+antt-wasm-sys = { path = "../antt-wasm-sys" }

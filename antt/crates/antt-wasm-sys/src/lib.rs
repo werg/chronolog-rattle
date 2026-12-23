@@ -7,7 +7,8 @@
 //!
 //! A WebAssembly module has one linear memory, which only grows. So a mapping here is a fresh run of
 //! pages at the end of that memory. They read as zero and cost no real memory until they are
-//! written, which is what AnTT expects of a reservation. Nothing is ever given back to the host.
+//! written, which is what AnTT expects of a reservation. Nothing is ever given back to the host, but
+//! pages that AnTT gives back serve its next mapping.
 
 #![cfg(target_family = "wasm")]
 #![allow(non_camel_case_types, clippy::missing_safety_doc)]
@@ -51,15 +52,14 @@ const PAGE: usize = 1 << 16;
 /// a negative number, and many devices refuse much more than this.
 const MEMORY: u64 = 1 << 30;
 
-/// The memory that AnTT is to size its reservations for: `ANTT_WASM_MEMORY` (in MiB, at least 384,
-/// below which no session opens) if the host sets it, and [`MEMORY`] otherwise. It is a figure to
-/// plan with, not a cap: a mapping past it still succeeds while the linear memory can grow. (The
+/// The memory that AnTT is to size its reservations for: `ANTT_WASM_MEMORY` (in MiB) if the host
+/// sets it, and [`MEMORY`] otherwise. It is a figure to plan with, not a cap: a mapping past it still succeeds while the linear memory can grow. (The
 /// cap is the linker's: the build gives the module a maximum of 2 GiB.)
 fn planned() -> u64 {
     static PLANNED: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
     *PLANNED.get_or_init(|| {
         let asked = std::env::var("ANTT_WASM_MEMORY").ok().and_then(|it| it.parse::<u64>().ok());
-        asked.map_or(MEMORY, |mib| mib.clamp(384, 4096) << 20)
+        asked.map_or(MEMORY, |mib| mib.clamp(64, 4096) << 20)
     })
 }
 
@@ -87,6 +87,14 @@ pub unsafe fn mmap(addr: *mut c_void, len: size_t, _prot: c_int, _flags: c_int, 
         refused(ENOMEM);
         return MAP_FAILED;
     }
+    if addr.is_null()
+        && let Some(at) = FREE.with_borrow_mut(|free| free.take(len.div_ceil(PAGE)))
+    {
+        let at = (at * PAGE) as *mut u8;
+        // SAFETY: these pages were given back whole, and no one else has them. A new mapping reads as zero.
+        unsafe { at.write_bytes(0, len.div_ceil(PAGE) * PAGE) };
+        return at.cast();
+    }
     let before = core::arch::wasm32::memory_grow(0, len.div_ceil(PAGE));
     if before == usize::MAX {
         refused(ENOMEM);
@@ -96,10 +104,43 @@ pub unsafe fn mmap(addr: *mut c_void, len: size_t, _prot: c_int, _flags: c_int, 
     (before * PAGE) as *mut c_void
 }
 
-/// The pages stay part of the linear memory, which cannot shrink. They are not handed out again,
-/// because a later mapping has to read as zero.
-pub unsafe fn munmap(_addr: *mut c_void, _len: size_t) -> c_int {
+/// The pages stay part of the linear memory, which cannot shrink. A later mapping gets them, filled with zeros.
+pub unsafe fn munmap(addr: *mut c_void, len: size_t) -> c_int {
+    FREE.with_borrow_mut(|free| free.give(addr.addr() / PAGE, len.div_ceil(PAGE)));
     0
+}
+
+/// Runs of pages that were given back: where each begins, and how long it is. No two touch.
+struct Free(std::collections::BTreeMap<usize, usize>);
+
+thread_local! {
+    static FREE: std::cell::RefCell<Free> = const { std::cell::RefCell::new(Free(std::collections::BTreeMap::new())) };
+}
+
+impl Free {
+    /// So many pages of the shortest run that has them.
+    fn take(&mut self, pages: usize) -> Option<usize> {
+        let fits = self.0.iter().filter(|it| *it.1 >= pages);
+        let (&at, &len) = fits.min_by_key(|it| *it.1)?;
+        self.0.remove(&at);
+        if len > pages {
+            self.0.insert(at + pages, len - pages);
+        }
+        Some(at)
+    }
+
+    fn give(&mut self, mut at: usize, mut pages: usize) {
+        if let Some((&before, &len)) = self.0.range(..at).next_back()
+            && before + len == at
+        {
+            self.0.remove(&before);
+            (at, pages) = (before, len + pages);
+        }
+        if let Some(after) = self.0.remove(&(at + pages)) {
+            pages += after;
+        }
+        self.0.insert(at, pages);
+    }
 }
 
 /// Every page of the linear memory is readable and writable, so there is nothing to change.
@@ -146,3 +187,10 @@ pub unsafe fn tcgetpgrp(_fd: c_int) -> pid_t {
 pub unsafe fn getpgrp() -> pid_t {
     0
 }
+
+/// `std`'s hasher with a seed that is always the same: on a log a run must do the same everywhere, and has no random
+/// numbers. So whoever writes a text can choose names that fall on one place of a table. What that costs
+/// is bounded by the limit on the run's work, which counts it as any other.
+pub type RandomState = std::hash::BuildHasherDefault<std::hash::DefaultHasher>;
+pub type HashMap<K, V, S = RandomState> = std::collections::HashMap<K, V, S>;
+pub type HashSet<T, S = RandomState> = std::collections::HashSet<T, S>;
