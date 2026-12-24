@@ -1,6 +1,6 @@
 #!/bin/bash
 # unproved.sh FOLDER [CRATE...]: compiles the program in FOLDER to a module with AnTT
-# alone, over the library crates named (core by default). Nothing of the program is proved, so the file
+# alone, over the library crates named (core by default), each after those that it uses. Nothing of the program is proved, so the file
 # is named NAME.unproved.wasm and must never be taken where a proof is asked for.
 set -euo pipefail
 here=$(cd "$(dirname "$(realpath "$0")")/.." && pwd) folder=$(realpath "$1")
@@ -8,7 +8,7 @@ name=$(basename "$folder")
 shift
 export ANTT=$("$here/../antt/build.sh") JOBS=${JOBS:-4} BACKEND=wasm WORK=$here/out/$name.work
 mkdir -p "$WORK"
-declare -A uses=([core]= [answers]= [os]= [access]=os [heap]=os [global]= [bump]= [alloc]=global [std]='os access heap global alloc')
+declare -A uses=([core]= [answers]='os access heap global alloc std' [os]= [access]=os [heap]=os [global]= [alloc]=global [std]='os access heap global alloc')
 {
   for crate in "${@:-core}"; do
     [ "$crate" = answers ] && root=$here/answers || root=$here/../rattle/library/$crate

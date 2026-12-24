@@ -8,10 +8,6 @@
 #![targets("x86_64-linux")]
 
 use alloc::boxed::Box;
-use bump::PerThread;
-
-#[global_allocator]
-static HEAP: PerThread = PerThread;
 
 /// The longest input.
 const ROOM: usize = 16384;
