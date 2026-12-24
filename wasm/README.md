@@ -22,6 +22,7 @@ it for anything that matters.
 | `processor/` | WebAssembly as an instance of Rattle's `Processor` interface. Only the types are checked. |
 | `portable/` | The hosts that run a compiled program: `host.mjs` for JavaScript and `host.wat` for Wasmtime's WASI. `runtimes.sh` runs a module in one runtime. |
 | `tools/` | The build (`wasm.sh`), the reference build (`reference.sh`), the comparison (`compare.sh`), and scripts that plant errors to check that the proof refuses them. `tools/listing/` is a copy of Rattle's `listing` tool with two added steps. |
+| `answers/` | For programs that take bytes and give bytes: the crate `answers`, the theorem that carries a program's promise over to its module's file, the host for them, and the commands `build.sh` and `admit.sh`. Its README says more. |
 | `test/`, `tests/wasm/` | Tests of the model against V8 and the official test suite, and the programs that the comparison runs. |
 | `bench/` | Six benchmarks in plain Rattle, proved never to panic (`bench/NAME/`), against Rust (`bench/rust/`), with results in `bench/RESULTS.md`. The retired Rust-dialect versions are in `bench/legacy/`. |
 

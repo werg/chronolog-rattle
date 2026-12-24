@@ -1,9 +1,12 @@
 -- A program that reads its input to the end and then answers once tells of its input. `HasRead` and `Answers` are what its author says of its calls, in the
--- words of the crate `chronolog`; `Told` is what the promise about the module asks.
+-- words of the crate `answers`; `Told` is what the promise about the module asks.
+pub mod Firm
+pub mod Kept
+
 from Prim.Native.Nat use Ordering, suc, zero, ℕ, ◌<◌
 from Rattle.std.specs.System.Io use Exchange, bytes_in, bytes_read, input_of, is_transfer
 from Prim.Native.String use String, compare
-from Rattle.chronolog.specs use Answers, OnlyReads, is_read
+from Rattle.answers.specs use Answers, OnlyReads, is_read
 from RattleGuarantees.Calls use is_named
 from RattleIntegers.Integer use negsuc, pos, ℤ
 from RattleLanguage.Options use all

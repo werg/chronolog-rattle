@@ -1,0 +1,47 @@
+-- The goals of `word` and `put_words`.
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from RattleGenerated.Prelude use ThisTarget
+mod Words {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.answers.crate.needs {𝓁} as needs
+from Rattle.answers.specs use number
+from Rattle.answers.specs.Lemmas.Words use eight_bytes, is_at, put_at, put_beside
+from RattleGenerated.Prelude use List, Some
+from native.List use get_elem?, get_elem?-eq-get_or, get_or, length
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, ◌∙◌, ◌≡◌
+
+pub word-returns : needs.word-returns-goal
+word-returns known =
+    let l = known.args.bytes.now in
+    let place : (k v : ℕ) → get_elem? l (known.i.result + k) ≡ Some v → get_or l (8 * known.args.at + k) 0 ≡ v =
+      λ k v is. is_at {l = l} (subst (λ i. get_elem? l (i + k) ≡ Some v) known.i.is is) in
+    rw ( is_at {l = l} (subst (λ i. get_elem? l i ≡ Some known.element-bytes-5.value) known.i.is known.element-bytes-5.is), place 1 _ known.element-bytes-6.is
+       , place 2 _ known.element-bytes-7.is, place 3 _ known.element-bytes-8.is, place 4 _ known.element-bytes.is
+       , place 5 _ known.element-bytes-2.is, place 6 _ known.element-bytes-3.is, place 7 _ known.element-bytes-4.is)
+      (omega only (known.low.is, known.high.is))
+
+pub put_words-loop-i-preserved : needs.put_words-loop-i-preserved-goal
+put_words-loop-i-preserved known k less =
+    let bytes = known.loop-i.bytes in
+    let i = known.loop-i.i in
+    let cases : (k < i) ⊎ (k ≡ i) = omega only (less, known.i.is) in
+    elim cases [
+      | inl before ↦ rw (put_beside bytes (omega only before)) (known.loop-i.invariant k before)
+      | inr same ↦ rw (same, put_at bytes known.element-bytes.is, is_at {l = known.args.words.now} known.element-words.is) refl
+    ]
+
+pub put_words-returns-clause-unnamed-2 : needs.put_words-returns-clause-unnamed-2-goal
+put_words-returns-clause-unnamed-2 known k less =
+    let bytes = known.loop-i.bytes in
+    let words = known.args.words.now in
+    let v = number words k in
+    let small : v < 18446744073709551616 = known.ranges.words-items k v (get_elem?-eq-get_or words 0 less) in
+    let long : 8 * length words ≤ known.loop-i.i =
+      omega only (known.loop-i-test.is, known.len.ensures.value, known.loop-i.bytes-keeps_length, known.requires) in
+    let byte : (j : ℕ) → j < 8 → number bytes (8 * k + j) ≡ v / 2 ^ (8 * j) % 256 = λ j few.
+      let whole : (8 * k + j) / 8 ≡ k = omega only few in
+      let rest : (8 * k + j) % 8 ≡ j = omega only few in
+      known.loop-i.invariant (8 * k + j) (omega only (few, less, long))
+        ∙ ap (λ n. number words n / 2 ^ (8 * ((8 * k + j) % 8)) % 256) whole ∙ ap (λ n. v / 2 ^ (8 * n) % 256) rest in
+    let first : number bytes (8 * k) ≡ v % 256 = ap (number bytes) omega ∙ byte 0 omega ∙ omega in
+    rw (known.end-bytes, first, byte 1 omega, byte 2 omega, byte 3 omega, byte 4 omega, byte 5 omega, byte 6 omega, byte 7 omega) (eight_bytes v small)

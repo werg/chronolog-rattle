@@ -12,6 +12,8 @@ pub mod Sound
 pub mod Fuel
 pub mod Leb
 pub mod Encoder
+pub mod File
 pub mod Observed
+pub mod Parts
 pub mod Promise
 pub mod PromiseTest

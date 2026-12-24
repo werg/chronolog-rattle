@@ -17,7 +17,7 @@ from RattleMini.Source use Source
 from RattleMiniProof.Data.Chunks use AllPlaced, byte_at, in_first, in_rest
 from RattleMiniProof.Data.Encoding use digits_are_bytes
 use WasmBackend.Program as P
-from WasmBackend.Program use are_bytes, chunk_bytes, data_bytes, datum_of, image
+from WasmBackend.Program use Data, are_bytes, chunk_bytes, data_bytes, datum_of, image, then_at
 from native.Bool use eqb, leb, ltb
 from native.List use get_elem?, get_or, length, replicate
 from std.Bool use Bool, false, true, ◌&&◌
@@ -41,6 +41,12 @@ get_back (x ∷ rest) b j =
     let same : suc (length rest) + j ≡ suc (length rest + j) = omega in
     ap (λ k. get_or (x ∷ (rest ++ b)) k 0) same ∙ get_back rest b j
 
+-- Behind a list there are only zeros.
+pub get_behind : (a : List ℕ) (i : ℕ) → length a ≤ i → get_or a i 0 ≡ 0
+get_behind [] _ _ = refl
+get_behind (_ ∷ _) zero never = absurd (omega only never)
+get_behind (_ ∷ rest) (suc i) behind = get_behind rest i (omega only behind)
+
 pub length_append : (a b : List ℕ) → length (a ++ b) ≡ length a + length b
 length_append [] _ = omega
 length_append (_ ∷ rest) b = omega only (length_append rest b)
@@ -56,6 +62,66 @@ get_replicate zero _ = refl
 get_replicate (suc _) zero = refl
 get_replicate (suc count) (suc i) = get_replicate count i
 
+-- ---- One list, and another from a place on
+
+pub by_cases : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
+by_cases true = inl refl
+by_cases false = inr refl
+
+pub append_small : (a b : List ℕ)
+    → ((i : ℕ) → get_or a i 0 < 256) → ((i : ℕ) → get_or b i 0 < 256)
+    → (i : ℕ) → get_or (a ++ b) i 0 < 256
+append_small [] _ _ in_b i = in_b i
+append_small (_ ∷ _) _ in_a _ zero = in_a 0
+append_small (_ ∷ rest) b in_a in_b (suc i) = append_small rest b (λ j. in_a (suc j)) in_b i
+
+
+pub at_front : (size : ℕ) (a b : List ℕ) (i : ℕ) → length a ≤ size → i < size
+    → get_or (then_at size a b) i 0 ≡ get_or a i 0
+unfolding then_at
+at_front _ _ [] _ _ _ = refl
+at_front size a (first ∷ rest) i fits before =
+    let pad = replicate (size - length a) 0 in
+    elim (by_cases (ltb i (length a))) [
+      | inl inside ↦ get_front a (pad ++ (first ∷ rest)) i (grind_qf only inside)
+      | inr behind ↦
+          let past : length a ≤ i = grind_qf only behind in
+          ap (λ k. get_or (a ++ (pad ++ (first ∷ rest))) k 0) (omega only past)
+          ∙ get_back a (pad ++ (first ∷ rest)) (i - length a)
+          ∙ get_front pad (first ∷ rest) (i - length a)
+              (omega only (past, before, length_replicate (size - length a)))
+          ∙ get_replicate (size - length a) (i - length a) ∙ sym (get_behind a i past)
+    ]
+
+pub at_back : (size : ℕ) (a b : List ℕ) (j : ℕ) → length a ≤ size
+    → get_or (then_at size a b) (size + j) 0 ≡ get_or b j 0
+unfolding then_at
+at_back size a [] j fits = get_behind a (size + j) (omega only fits)
+at_back size a (first ∷ rest) j fits =
+    let pad = replicate (size - length a) 0 in
+    ap (λ k. get_or (a ++ (pad ++ (first ∷ rest))) k 0)
+      (omega only (fits, length_replicate (size - length a)))
+    ∙ get_back a (pad ++ (first ∷ rest)) (length pad + j) ∙ get_back pad (first ∷ rest) j
+
+pub at_length : (size : ℕ) (a b : List ℕ) → length a ≤ size
+    → length (then_at size a b) ≤ size + length b
+unfolding then_at
+at_length _ _ [] fits = omega only fits
+at_length size a (first ∷ rest) fits =
+    let pad = replicate (size - length a) 0 in
+    omega only (fits, length_append a (pad ++ (first ∷ rest)), length_append pad (first ∷ rest),
+      length_replicate (size - length a))
+
+pub at_small : (size : ℕ) (a b : List ℕ)
+    → ((i : ℕ) → get_or a i 0 < 256) → ((i : ℕ) → get_or b i 0 < 256)
+    → (i : ℕ) → get_or (then_at size a b) i 0 < 256
+unfolding then_at
+at_small _ _ [] in_a _ = in_a
+at_small size a (first ∷ rest) in_a in_b =
+    append_small a (replicate (size - length a) 0 ++ (first ∷ rest)) in_a
+      (append_small (replicate (size - length a) 0) (first ∷ rest)
+        (λ i. omega only (get_replicate (size - length a) i)) in_b)
+
 -- The module's words are the bootstrap's digits.
 pub same_digits : (count n : ℕ) → P.word_bytes count n ≡ digits count n
 unfolding P.word_bytes
@@ -66,10 +132,6 @@ pub length_word : (count n : ℕ) → length (P.word_bytes count n) ≡ count
 unfolding P.word_bytes
 length_word zero _ = refl
 length_word (suc count) n = ap suc (length_word count (n / 256))
-
-pub by_cases : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
-by_cases true = inl refl
-by_cases false = inr refl
 
 pub digits_small : (count n i : ℕ) → get_or (digits count n) i 0 < 256
 digits_small zero _ _ = omega
@@ -83,6 +145,24 @@ bytes_are_bytes [] _ _ = omega
 bytes_are_bytes (first ∷ _) are zero = grind_qf only are
 bytes_are_bytes (_ ∷ rest) are (suc i) = bytes_are_bytes rest (grind_qf only are) i
 
+zero_at : (bytes : List ℕ) → P.are_zero bytes ≡ true → (i : ℕ) → get_or bytes i 0 ≡ 0
+unfolding P.are_zero
+zero_at [] _ _ = refl
+zero_at (first ∷ _) are zero = grind_qf only are
+zero_at (_ ∷ rest) are (suc i) = zero_at rest (grind_qf only are) i
+
+same_but_zeros : (bytes : List ℕ)
+    → (length (P.but_zeros bytes) ≤ length bytes)
+      × ((i : ℕ) → get_or (P.but_zeros bytes) i 0 ≡ get_or bytes i 0)
+unfolding P.but_zeros
+same_but_zeros bytes = by_test (P.are_zero bytes) refl
+  where
+    by_test : (test : Bool) → P.are_zero bytes ≡ test
+        → (length {A = ℕ} (elim test [ true ↦ [] | false ↦ bytes ]) ≤ length bytes)
+          × ((i : ℕ) → get_or (elim test [ true ↦ [] | false ↦ bytes ]) i 0 ≡ get_or bytes i 0)
+    by_test true are = (omega, λ i. sym (zero_at bytes are i))
+    by_test false _ = (omega, λ _. refl)
+
 -- ---- A datum's bytes
 
 mod _ (source : Source) (statics : List StaticId) (places : Places)
@@ -90,122 +170,126 @@ mod _ (source : Source) (statics : List StaticId) (places : Places)
     (address : Item → ℕ)
     (at_address : (item : Item) (offset : ℕ) → places item ≡ some offset → address item ≡ image + offset)
     where
-  pub chunk_length : (chunks : List Chunk) (bytes : List ℕ)
-      → chunk_bytes source statics places chunks ≡ some bytes
-      → length bytes ≡ total chunks
-  unfolding chunk_bytes
-  chunk_length [] _ is = ap length (sym (some-injective _ _ is))
-  chunk_length (literal own ∷ rest) bytes is =
-      let (_, _, r1) = bind_found (only_if (are_bytes own) tt) _ is in
-      let (later, is_later, r2) = bind_found (chunk_bytes source statics places rest) _ r1 in
-      ap length (sym (some-injective _ _ r2))
-      ∙ omega only (length_append own later, chunk_length rest later is_later)
-  chunk_length (zeros size ∷ rest) bytes is =
-      let (later, is_later, r1) = bind_found (chunk_bytes source statics places rest) _ is in
-      ap length (sym (some-injective _ _ r1))
-      ∙ omega only (length_append (replicate size 0) later, length_replicate size,
-          chunk_length rest later is_later)
-  chunk_length (pointer item addend ∷ rest) bytes is =
-      let (n, _, r1) = bind_found (P.value_of source statics places item) _ is in
-      let (later, is_later, r2) = bind_found (chunk_bytes source statics places rest) _ r1 in
-      ap length (sym (some-injective _ _ r2))
-      ∙ omega only (length_append (P.word_bytes 8 (n + addend)) later, length_word 8 (n + addend),
-          chunk_length rest later is_later)
+  -- One chunk before others, laid as `then_at` lays it.
+  abbrev own_bytes : Chunk → List ℕ → Type 0
+  own_bytes (literal own) bytes = (P.but_zeros own ≡ bytes) × (are_bytes own ≡ true)
+  own_bytes (zeros _) bytes = [] ≡ bytes
+  own_bytes (pointer item addend) bytes = P.word_bytes 8 (address item + addend) ≡ bytes
 
-  -- Byte `i` of the chunks is the bootstrap's, and a byte.
-  pub chunk_at : (chunks : List Chunk) (bytes : List ℕ)
-      → chunk_bytes source statics places chunks ≡ some bytes
-      → (i : ℕ) → i < total chunks
-      → (get_or bytes i 0 ≡ byte_at address chunks i) × (get_or bytes i 0 < 256)
+  record First (first : Chunk) (rest : List Chunk) (bytes : List ℕ) : Type 0 where
+    own : List ℕ
+    is_own : own_bytes first own
+    fits : length own ≤ size_of first
+    later : List ℕ
+    is_later : chunk_bytes source statics places rest ≡ some later
+    is_bytes : bytes ≡ then_at (size_of first) own later
+
+  first_of : (first : Chunk) (rest : List Chunk) (bytes : List ℕ)
+      → chunk_bytes source statics places (first ∷ rest) ≡ some bytes → First first rest bytes
   unfolding chunk_bytes
-  chunk_at [] _ _ _ never = absurd (omega only never)
-  chunk_at (literal own ∷ rest) bytes is i inside =
+  first_of (literal own) rest bytes is =
       let (_, passes, r1) = bind_found (only_if (are_bytes own) tt) _ is in
-      let are = (only_if_found (are_bytes own) tt passes).0 in
       let (later, is_later, r2) = bind_found (chunk_bytes source statics places rest) _ r1 in
-      let is_bytes : bytes ≡ own ++ later = sym (some-injective _ _ r2) in
-      elim (by_cases (ltb i (length own))) [
-        | inl early ↦
-            let before : i < length own = grind_qf only early in
-            let front = get_front own later i before in
-            (ap (λ b. get_or b i 0) is_bytes ∙ front
-              ∙ sym (in_first address (literal own) rest i before),
-              subst (λ n. n < 256) (sym (ap (λ b. get_or b i 0) is_bytes ∙ front))
-                (bytes_are_bytes own are i))
-        | inr late ↦
-            let past : length own ≤ i = grind_qf only late in
-            let j = i - length own in
-            let is_i : i ≡ length own + j = omega only past in
-            let back = get_back own later j in
-            let (same, small) = chunk_at rest later is_later j (omega only (inside, is_i)) in
-            (ap (λ b. get_or b i 0) is_bytes ∙ ap (λ k. get_or (own ++ later) k 0) is_i ∙ back ∙ same
-              ∙ sym (in_rest address (literal own) rest j) ∙ ap (byte_at address (literal own ∷ rest)) (sym is_i),
-              subst (λ n. n < 256)
-                (sym (ap (λ b. get_or b i 0) is_bytes ∙ ap (λ k. get_or (own ++ later) k 0) is_i ∙ back))
-                small)
-      ]
-  chunk_at (zeros size ∷ rest) bytes is i inside =
+      record {
+        own = P.but_zeros own;
+        is_own = (refl, (only_if_found (are_bytes own) tt passes).0);
+        fits = (same_but_zeros own).0;
+        later = later;
+        is_later = is_later;
+        is_bytes = sym (some-injective _ _ r2);
+      }
+  first_of (zeros size) rest bytes is =
       let (later, is_later, r1) = bind_found (chunk_bytes source statics places rest) _ is in
-      let is_bytes : bytes ≡ replicate size 0 ++ later = sym (some-injective _ _ r1) in
-      elim (by_cases (ltb i size)) [
-        | inl early ↦
-            let before : i < size = grind_qf only early in
-            let front =
-              get_front (replicate size 0) later i (omega only (before, length_replicate size))
-              ∙ get_replicate size i in
-            (ap (λ b. get_or b i 0) is_bytes ∙ front
-              ∙ sym (in_first address (zeros size) rest i before),
-              omega only (ap (λ b. get_or b i 0) is_bytes ∙ front))
-        | inr late ↦
-            let past : size ≤ i = grind_qf only late in
-            let j = i - size in
-            let is_i : i ≡ length (replicate size 0) + j =
-              omega only (past, length_replicate size) in
-            let back = get_back (replicate size 0) later j in
-            let (same, small) = chunk_at rest later is_later j (omega only (inside, is_i, length_replicate size)) in
-            let at_rest : byte_at address (zeros size ∷ rest) i ≡ byte_at address rest j =
-              ap (byte_at address (zeros size ∷ rest)) (omega only past)
-              ∙ in_rest address (zeros size) rest j in
-            (ap (λ b. get_or b i 0) is_bytes ∙ ap (λ k. get_or (replicate size 0 ++ later) k 0) is_i ∙ back
-              ∙ same ∙ sym at_rest,
-              subst (λ n. n < 256)
-                (sym (ap (λ b. get_or b i 0) is_bytes ∙ ap (λ k. get_or (replicate size 0 ++ later) k 0) is_i
-                  ∙ back))
-                small)
-      ]
-  chunk_at (pointer item addend ∷ rest) bytes is i inside =
+      record {
+        own = [];
+        is_own = refl;
+        fits = omega;
+        later = later;
+        is_later = is_later;
+        is_bytes = sym (some-injective _ _ r1);
+      }
+  first_of (pointer item addend) rest bytes is =
       let (n, is_n, r1) = bind_found (P.value_of source statics places item) _ is in
       let (offset, has_offset, r0) = bind_found (places item) _ is_n in
       let is_address : n ≡ address item =
         sym (some-injective _ _ r0) ∙ sym (at_address item offset has_offset) in
       let (later, is_later, r2) = bind_found (chunk_bytes source statics places rest) _ r1 in
-      let word = P.word_bytes 8 (n + addend) in
-      let is_bytes : bytes ≡ word ++ later = sym (some-injective _ _ r2) in
-      elim (by_cases (ltb i 8)) [
+      record {
+        own = P.word_bytes 8 (n + addend);
+        is_own = ap (λ a. P.word_bytes 8 (a + addend)) (sym is_address);
+        fits = omega only (length_word 8 (n + addend));
+        later = later;
+        is_later = is_later;
+        is_bytes = sym (some-injective _ _ r2);
+      }
+
+  pub chunk_length : (chunks : List Chunk) (bytes : List ℕ)
+      → chunk_bytes source statics places chunks ≡ some bytes
+      → length bytes ≤ total chunks
+  unfolding chunk_bytes
+  chunk_length [] _ is = omega only (ap length (sym (some-injective _ _ is)))
+  chunk_length (first ∷ rest) bytes is =
+      let it = first_of first rest bytes is in
+      omega only (ap length it.is_bytes, at_length (size_of first) it.own it.later it.fits,
+        chunk_length rest it.later it.is_later)
+
+  -- Byte `i` of one chunk.
+  own_at : (first : Chunk) (own : List ℕ) → own_bytes first own → (i : ℕ) → i < size_of first
+      → get_or own i 0 ≡ byte_at address [ first ] i
+  own_at (literal own) _ (is, _) i inside =
+      ap (λ b. get_or b i 0) (sym is) ∙ (same_but_zeros own).1 i ∙ sym (in_first address (literal own) [] i inside)
+  own_at (zeros size) _ is i inside =
+      ap (λ b. get_or b i 0) (sym is) ∙ sym (in_first address (zeros size) [] i inside)
+  own_at (pointer item addend) _ is i inside =
+      ap (λ b. get_or b i 0) (sym is)
+      ∙ ap (λ w. get_or w i 0) (same_digits 8 (address item + addend))
+      ∙ digits_are_bytes 8 (address item + addend) i inside
+      ∙ sym (in_first address (pointer item addend) [] i inside)
+
+  own_small : (first : Chunk) (own : List ℕ) → own_bytes first own → (i : ℕ) → get_or own i 0 < 256
+  own_small (literal own) _ (is, are) i =
+      subst (λ n. n < 256) (sym ((same_but_zeros own).1 i) ∙ ap (λ b. get_or b i 0) is)
+        (bytes_are_bytes own are i)
+  own_small (zeros _) _ is i = subst (λ (b : List ℕ). get_or b i 0 < 256) is omega
+  own_small (pointer item addend) _ is i =
+      subst (λ b. get_or b i 0 < 256) (sym (same_digits 8 (address item + addend)) ∙ is)
+        (digits_small 8 (address item + addend) i)
+
+  pub chunks_small : (chunks : List Chunk) (bytes : List ℕ)
+      → chunk_bytes source statics places chunks ≡ some bytes
+      → (i : ℕ) → get_or bytes i 0 < 256
+  unfolding chunk_bytes
+  chunks_small [] bytes is i =
+      subst (λ (b : List ℕ). get_or b i 0 < 256) (some-injective _ _ is) omega
+  chunks_small (first ∷ rest) bytes is i =
+      let it = first_of first rest bytes is in
+      subst (λ b. get_or b i 0 < 256) (sym it.is_bytes)
+        (at_small (size_of first) it.own it.later (own_small first it.own it.is_own)
+          (chunks_small rest it.later it.is_later) i)
+
+  -- Byte `i` of the chunks is the bootstrap's.
+  pub chunk_at : (chunks : List Chunk) (bytes : List ℕ)
+      → chunk_bytes source statics places chunks ≡ some bytes
+      → (i : ℕ) → i < total chunks
+      → get_or bytes i 0 ≡ byte_at address chunks i
+  chunk_at [] _ _ _ never = absurd (omega only never)
+  chunk_at (first ∷ rest) bytes is i inside =
+      let it = first_of first rest bytes is in
+      elim (by_cases (ltb i (size_of first))) [
         | inl early ↦
-            let before : i < 8 = grind_qf only early in
-            let to_digits =
-              get_front word later i (omega only (before, length_word 8 (n + addend)))
-              ∙ ap (λ w. get_or w i 0) (same_digits 8 (n + addend)) in
-            let front = to_digits ∙ digits_are_bytes 8 (n + addend) i before in
-            (ap (λ b. get_or b i 0) is_bytes ∙ front ∙ ap (λ a. word_bytes (a + addend) i) is_address
-              ∙ sym (in_first address (pointer item addend) rest i before),
-              subst (λ v. v < 256) (sym (ap (λ b. get_or b i 0) is_bytes ∙ to_digits))
-                (digits_small 8 (n + addend) i))
+            let before : i < size_of first = grind_qf only early in
+            ap (λ b. get_or b i 0) it.is_bytes ∙ at_front (size_of first) it.own it.later i it.fits before
+            ∙ own_at first it.own it.is_own i before
+            ∙ in_first address first [] i before ∙ sym (in_first address first rest i before)
         | inr late ↦
-            let past : 8 ≤ i = grind_qf only late in
-            let j = i - 8 in
-            let is_i : i ≡ length word + j = omega only (past, length_word 8 (n + addend)) in
-            let back = get_back word later j in
-            let (same, small) = chunk_at rest later is_later j (omega only (inside, is_i, length_word 8 (n + addend))) in
-            let at_rest : byte_at address (pointer item addend ∷ rest) i ≡ byte_at address rest j =
-              ap (byte_at address (pointer item addend ∷ rest)) (omega only past)
-              ∙ in_rest address (pointer item addend) rest j in
-            (ap (λ b. get_or b i 0) is_bytes ∙ ap (λ k. get_or (word ++ later) k 0) is_i ∙ back
-              ∙ same ∙ sym at_rest,
-              subst (λ v. v < 256)
-                (sym (ap (λ b. get_or b i 0) is_bytes ∙ ap (λ k. get_or (word ++ later) k 0) is_i ∙ back))
-                small)
+            let past : size_of first ≤ i = grind_qf only late in
+            let j = i - size_of first in
+            let is_i : i ≡ size_of first + j = omega only past in
+            ap (λ b. get_or b i 0) it.is_bytes
+            ∙ ap (λ k. get_or (then_at (size_of first) it.own it.later) k 0) is_i
+            ∙ at_back (size_of first) it.own it.later j it.fits
+            ∙ chunk_at rest it.later it.is_later j (omega only (inside, is_i))
+            ∙ sym (in_rest address first rest j) ∙ ap (byte_at address (first ∷ rest)) (sym is_i)
       ]
 
   -- A pointer in chunks that have bytes points to a placed item.
@@ -230,21 +314,20 @@ mod _ (source : Source) (statics : List StaticId) (places : Places)
   -- ---- The datums
 
   -- Where an item's datum is in the bytes laid out from `from`.
-  pub record Placed (from : ℕ) (bytes : List ℕ) (item : Item) : Type 0 where
+  pub record Placed (from : ℕ) (bytes : Data) (item : Item) : Type 0 where
     pub datum : Datum
     pub has_datum : datum_of source statics places item ≡ some datum
     pub at : ℕ
     pub has_at : places item ≡ some at
     pub after : from ≤ at
     pub is_aligned : (image + at) % datum.align ≡ 0
-    pub inside : at + total datum.chunks ≤ from + length bytes
+    pub inside : at + total datum.chunks ≤ bytes.end
     pub each : (i : ℕ) → i < total datum.chunks
-        → (get_or bytes (at - from + i) 0 ≡ byte_at address datum.chunks i)
-          × (get_or bytes (at - from + i) 0 < 256)
+        → get_or bytes.contents (at - from + i) 0 ≡ byte_at address datum.chunks i
     pub are_placed : AllPlaced places datum.chunks
 
   -- One step of `data_bytes`.
-  pub record Step (from : ℕ) (first : Item) (rest : List Item) (bytes : List ℕ) : Type 0 where
+  pub record Step (from : ℕ) (first : Item) (rest : List Item) (bytes : Data) : Type 0 where
     pub datum : Datum
     pub has_datum : datum_of source statics places first ≡ some datum
     pub at : ℕ
@@ -252,11 +335,13 @@ mod _ (source : Source) (statics : List StaticId) (places : Places)
     pub passes : (leb from at && eqb ((image + at) % datum.align) 0) ≡ true
     pub own : List ℕ
     pub has_own : chunk_bytes source statics places datum.chunks ≡ some own
-    pub later : List ℕ
+    pub later : Data
     pub has_later : data_bytes source statics places (at + total datum.chunks) rest ≡ some later
-    pub is_bytes : bytes ≡ replicate (at - from) 0 ++ (own ++ later)
+    pub is_contents :
+        bytes.contents ≡ then_at (at - from) [] (then_at (total datum.chunks) own later.contents)
+    pub is_end : bytes.end ≡ later.end
 
-  pub step : (from : ℕ) (first : Item) (rest : List Item) (bytes : List ℕ)
+  pub step : (from : ℕ) (first : Item) (rest : List Item) (bytes : Data)
       → data_bytes source statics places from (first ∷ rest) ≡ some bytes
       → Step from first rest bytes
   unfolding data_bytes
@@ -278,10 +363,29 @@ mod _ (source : Source) (statics : List StaticId) (places : Places)
         has_own = has_own;
         later = later;
         has_later = has_later;
-        is_bytes = sym (some-injective _ _ r5);
+        is_contents = ap (λ (d : Data). d.contents) (sym (some-injective _ _ r5));
+        is_end = ap (λ (d : Data). d.end) (sym (some-injective _ _ r5));
       }
 
-  pub in_data : (from : ℕ) (items : List Item) (bytes : List ℕ)
+  -- What is laid from a place on ends no earlier.
+  pub ends_after : (from : ℕ) (items : List Item) (bytes : Data)
+      → data_bytes source statics places from items ≡ some bytes
+      → from ≤ bytes.end
+  unfolding data_bytes
+  ends_after _ [] _ is = omega only (ap (λ (d : Data). d.end) (some-injective _ _ is))
+  ends_after from (first ∷ rest) bytes is =
+      let it = step from first rest bytes is in
+      let checks : from ≤ it.at = grind_qf only it.passes in
+      omega only (checks, it.is_end,
+        ends_after (it.at + total it.datum.chunks) rest it.later it.has_later)
+
+  -- Byte `j` behind the datum that comes first, which is at `at`.
+  behind_first : (gap size : ℕ) (own later : List ℕ) (j : ℕ) → length own ≤ size
+      → get_or (then_at gap [] (then_at size own later)) (gap + (size + j)) 0 ≡ get_or later j 0
+  behind_first gap size own later j fits =
+      at_back gap [] (then_at size own later) (size + j) omega ∙ at_back size own later j fits
+
+  pub in_data : (from : ℕ) (items : List Item) (bytes : Data)
       → data_bytes source statics places from items ≡ some bytes
       → (k : ℕ) (item : Item) → get_elem? items k ≡ some item
       → Placed from bytes item
@@ -292,7 +396,7 @@ mod _ (source : Source) (statics : List StaticId) (places : Places)
       let checks : (from ≤ it.at) × (eqb ((image + it.at) % it.datum.align) 0 ≡ true) =
         (grind_qf only it.passes, grind_qf only it.passes) in
       let own_length = chunk_length it.datum.chunks it.own it.has_own in
-      let pad = replicate (it.at - from) 0 in
+      let size = total it.datum.chunks in
       subst (Placed from bytes) same (record {
         datum = it.datum;
         has_datum = it.has_datum;
@@ -300,18 +404,12 @@ mod _ (source : Source) (statics : List StaticId) (places : Places)
         has_at = it.has_at;
         after = checks.0;
         is_aligned = grind_qf only checks.1;
-        inside =
-            omega only (ap length it.is_bytes, length_append pad (it.own ++ it.later),
-              length_append it.own it.later, length_replicate (it.at - from), own_length, checks.0);
+        inside = omega only (it.is_end, ends_after (it.at + size) rest it.later it.has_later);
         each = λ i inside.
-            let to_own : get_or bytes (it.at - from + i) 0 ≡ get_or it.own i 0 =
-              ap (λ b. get_or b (it.at - from + i) 0) it.is_bytes
-              ∙ ap (λ k. get_or (pad ++ (it.own ++ it.later)) k 0)
-                  (omega only (length_replicate (it.at - from)))
-              ∙ get_back pad (it.own ++ it.later) i
-              ∙ get_front it.own it.later i (omega only (inside, own_length)) in
-            let (same_byte, small) = chunk_at it.datum.chunks it.own it.has_own i inside in
-            (to_own ∙ same_byte, subst (λ n. n < 256) (sym to_own) small);
+            ap (λ b. get_or b (it.at - from + i) 0) it.is_contents
+            ∙ at_back (it.at - from) [] (then_at size it.own it.later.contents) i omega
+            ∙ at_front size it.own it.later.contents i own_length inside
+            ∙ chunk_at it.datum.chunks it.own it.has_own i inside;
         are_placed = chunks_placed it.datum.chunks it.own it.has_own;
       })
   in_data from (first ∷ rest) bytes is (suc k) item found =
@@ -320,7 +418,6 @@ mod _ (source : Source) (statics : List StaticId) (places : Places)
       let own_length = chunk_length it.datum.chunks it.own it.has_own in
       let next = it.at + total it.datum.chunks in
       let later = in_data next rest it.later it.has_later k item found in
-      let pad = replicate (it.at - from) 0 in
       record {
         datum = later.datum;
         has_datum = later.has_datum;
@@ -328,23 +425,23 @@ mod _ (source : Source) (statics : List StaticId) (places : Places)
         has_at = later.has_at;
         after = omega only (checks, later.after);
         is_aligned = later.is_aligned;
-        inside =
-            omega only (later.inside, ap length it.is_bytes, length_append pad (it.own ++ it.later),
-              length_append it.own it.later, length_replicate (it.at - from), own_length, checks);
+        inside = omega only (later.inside, it.is_end);
         each = λ i inside.
-            let to_later : get_or bytes (later.at - from + i) 0 ≡ get_or it.later (later.at - next + i) 0 =
-              ap (λ b. get_or b (later.at - from + i) 0) it.is_bytes
-              ∙ ap (λ k. get_or (pad ++ (it.own ++ it.later)) k 0)
-                  (omega only (length_replicate (it.at - from), own_length, checks, later.after))
-              ∙ get_back pad (it.own ++ it.later) (length it.own + (later.at - next + i))
-              ∙ get_back it.own it.later (later.at - next + i) in
-            let (same_byte, small) = later.each i inside in
-            (to_later ∙ same_byte, subst (λ n. n < 256) (sym to_later) small);
+            ap (λ b. get_or b (later.at - from + i) 0) it.is_contents
+            ∙ ap
+                (λ k.
+                  get_or
+                    (then_at (it.at - from) [] (then_at (total it.datum.chunks) it.own it.later.contents)) k
+                    0)
+                (omega only (checks, later.after))
+            ∙ behind_first (it.at - from) (total it.datum.chunks) it.own it.later.contents
+                (later.at - next + i) own_length
+            ∙ later.each i inside;
         are_placed = later.are_placed;
       }
 
   -- An earlier datum ends before a later one starts.
-  pub in_order : (from : ℕ) (items : List Item) (bytes : List ℕ)
+  pub in_order : (from : ℕ) (items : List Item) (bytes : Data)
       → data_bytes source statics places from items ≡ some bytes
       → (k k' : ℕ) (a b : Item) → k < k'
       → get_elem? items k ≡ some a → get_elem? items k' ≡ some b
@@ -373,54 +470,17 @@ mod _ (source : Source) (statics : List StaticId) (places : Places)
 
   -- ---- Every byte of the segment is a byte
 
-  pub append_small : (a b : List ℕ)
-      → ((i : ℕ) → get_or a i 0 < 256) → ((i : ℕ) → get_or b i 0 < 256)
-      → (i : ℕ) → get_or (a ++ b) i 0 < 256
-  append_small [] _ _ in_b i = in_b i
-  append_small (_ ∷ _) _ in_a _ zero = in_a 0
-  append_small (_ ∷ rest) b in_a in_b (suc i) = append_small rest b (λ j. in_a (suc j)) in_b i
-
-  pub replicate_small : (count i : ℕ) → get_or (replicate count 0) i 0 < 256
-  replicate_small count i = omega only (get_replicate count i)
-
-  pub chunks_small : (chunks : List Chunk) (bytes : List ℕ)
-      → chunk_bytes source statics places chunks ≡ some bytes
-      → (i : ℕ) → get_or bytes i 0 < 256
-  unfolding chunk_bytes
-  chunks_small [] bytes is i =
-      subst (λ (b : List ℕ). get_or b i 0 < 256) (some-injective _ _ is) omega
-  chunks_small (literal own ∷ rest) bytes is i =
-      let (_, passes, r1) = bind_found (only_if (are_bytes own) tt) _ is in
-      let are = (only_if_found (are_bytes own) tt passes).0 in
-      let (later, is_later, r2) = bind_found (chunk_bytes source statics places rest) _ r1 in
-      subst (λ (b : List ℕ). get_or b i 0 < 256) (some-injective _ _ r2)
-        (append_small own later (bytes_are_bytes own are) (chunks_small rest later is_later) i)
-  chunks_small (zeros size ∷ rest) bytes is i =
-      let (later, is_later, r1) = bind_found (chunk_bytes source statics places rest) _ is in
-      subst (λ (b : List ℕ). get_or b i 0 < 256) (some-injective _ _ r1)
-        (append_small (replicate size 0) later (replicate_small size)
-          (chunks_small rest later is_later) i)
-  chunks_small (pointer item addend ∷ rest) bytes is i =
-      let (n, _, r1) = bind_found (P.value_of source statics places item) _ is in
-      let (later, is_later, r2) = bind_found (chunk_bytes source statics places rest) _ r1 in
-      let word = P.word_bytes 8 (n + addend) in
-      subst (λ (b : List ℕ). get_or b i 0 < 256) (some-injective _ _ r2)
-        (append_small word later
-          (λ j. subst (λ (w : List ℕ). get_or w j 0 < 256) (sym (same_digits 8 (n + addend)))
-            (digits_small 8 (n + addend) j))
-          (chunks_small rest later is_later) i)
-
-  pub data_small : (from : ℕ) (items : List Item) (bytes : List ℕ)
+  pub data_small : (from : ℕ) (items : List Item) (bytes : Data)
       → data_bytes source statics places from items ≡ some bytes
-      → (i : ℕ) → get_or bytes i 0 < 256
+      → (i : ℕ) → get_or bytes.contents i 0 < 256
   unfolding data_bytes
   data_small _ [] bytes is i =
-      subst (λ (b : List ℕ). get_or b i 0 < 256) (some-injective _ _ is) omega
+      subst (λ (b : Data). get_or b.contents i 0 < 256) (some-injective _ _ is) omega
   data_small from (first ∷ rest) bytes is i =
       let it = step from first rest bytes is in
-      subst (λ (b : List ℕ). get_or b i 0 < 256) (sym it.is_bytes)
-        (append_small (replicate (it.at - from) 0) (it.own ++ it.later)
-          (replicate_small (it.at - from))
-          (append_small it.own it.later (chunks_small it.datum.chunks it.own it.has_own)
+      subst (λ b. get_or b i 0 < 256) (sym it.is_contents)
+        (at_small (it.at - from) [] (then_at (total it.datum.chunks) it.own it.later.contents) (λ _. omega)
+          (at_small (total it.datum.chunks) it.own it.later.contents
+            (chunks_small it.datum.chunks it.own it.has_own)
             (data_small (it.at + total it.datum.chunks) rest it.later it.has_later))
           i)

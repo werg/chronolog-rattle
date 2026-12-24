@@ -1,10 +1,10 @@
-//! How a program on Chronolog meets its host: the host has some bytes for it, and takes some bytes back.
+//! A program that answers: its host has some bytes for it, and takes some bytes back.
 //!
 //! The two calls are Linux's `read` of file 0 and `write` to file 1, since Rattle's model of the outside is Linux's. A host starts a
 //! fresh module for each input, so a program keeps nothing between two answers.
 //!
 //! A program that calls `input` once and then `answer` once at most can promise something of its answer, by one clause on `main`:
-//! `always io { specs.Own (chronolog.Answers specs.Promise) io.log }`. Then its module keeps that promise (`../told`).
+//! `always io { specs.Own (answers.Answers specs.Promise) io.log }`. Then its module keeps that promise (`../told`).
 
 #![never_panics]
 
@@ -42,5 +42,31 @@ pub fn answer(bytes: &[u8]) -> bool
     match io::write(1, bytes) {
         Ok(count) => count == bytes.len(),
         Err(_) => false,
+    }
+}
+
+/// Number `at` of a row of numbers of 8 bytes, each with the lowest byte first.
+#[total]
+pub fn word(bytes: &[u8], at: usize) -> u64
+    requires { 8 * at + 8 ≤ length bytes.now }
+    ensures { result ≡ specs.word bytes.now at }
+{
+    let i = 8 * at;
+    let high = bytes[i + 4] as u64 + 256 * (bytes[i + 5] as u64 + 256 * (bytes[i + 6] as u64 + 256 * bytes[i + 7] as u64));
+    let low = bytes[i] as u64 + 256 * (bytes[i + 1] as u64 + 256 * (bytes[i + 2] as u64 + 256 * bytes[i + 3] as u64));
+    low + 4294967296 * high
+}
+
+/// Writes these numbers in the same way. `bytes` is as long as they are.
+#[total]
+pub fn put_words(words: &[u64], bytes: &mut [u8])
+    requires { length bytes.old ≡ 8 * length words.now }
+    ensures { length bytes.new ≡ length bytes.old }
+    ensures { (k : ℕ) → k < length words.now → specs.word bytes.new k ≡ specs.number words.now k }
+{
+    let mut i = 0;
+    while i < bytes.len() {
+        bytes[i] = ((words[i / 8] >> (8 * (i % 8) as u32)) % 256) as u8;
+        i += 1;
     }
 }

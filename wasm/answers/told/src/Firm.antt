@@ -1,0 +1,37 @@
+-- What follows from its double negation. A promise about a module has to (`WasmBackend.Proof.Promised.Stable`): of a run that hasn't ended, that is how it is
+-- known what holds. Whatever can be decided does, and this puts such a proof together as the promise is put together.
+from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
+from WasmBackend.Proof.Promised use stable_lists, stable_ℕ
+from std.List use List
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ◌≡◌
+
+abbrev pub Firm : Type 0 → Type 0
+Firm A = ¬ (¬ A) → A
+
+pub same : {a b : ℕ} → Firm (a ≡ b)
+same = stable_ℕ _ _
+
+pub same_list : {a b : List ℕ} → Firm (a ≡ b)
+same_list = stable_lists _ _
+
+pub at_most : {a b : ℕ} → Firm (a ≤ b)
+at_most {a} {b} never = omega (stable_ℕ (a - b) 0 λ no. never λ is. no (omega is))
+
+pub less : {a b : ℕ} → Firm (a < b)
+less = at_most
+
+pub never_so : {A : Type 0} → Firm (¬ A)
+never_so never it = never λ no. no it
+
+pub each : {A : Type 0} {B : A → Type 0} → ((x : A) → Firm (B x)) → Firm ((x : A) → B x)
+each all never x = all x λ no. never λ it. no (it x)
+
+-- One part of what is firm: `λ never. (part (λ it. it.0) first never, part (λ it. it.1) second never)` for a promise of two.
+pub part : {A B : Type 0} → (A → B) → Firm B → ¬ (¬ A) → B
+part of firm never = firm λ no. never λ it. no (of it)
+
+-- One of two, if something that can be decided tells which.
+pub either : {A B C : Type 0} → Dec C → (A → C) → (B → ¬ C) → Firm A → Firm B → Firm (A ⊎ B)
+either (yes is) _ other first _ never = inl (first λ no. never λ it. elim it [ inl a ↦ no a | inr b ↦ other b is ])
+either (no isnt) one _ _ second never = inr (second λ no. never λ it. elim it [ inl a ↦ isnt (one a) | inr b ↦ no b ])

@@ -1,0 +1,81 @@
+-- From a program's verdict to its module: the bytes keep the promise that `main` makes of its answers. What a build then adds, for one
+-- program, is what the kernel computes: the backend's module, that it is valid, and that its indices are the crates'. It computes the module in parts,
+-- some functions at a time (`Wasm.Parts`), so that a small device can check it.
+from Prim.Native.Nat use ℕ
+from Rattle.answers.specs use Answers
+from Rattle.std.specs.Lemmas.Claims use AlwaysOfCalls, always_of_calls
+from RattleDenotation.Platform use Event
+from RattleGuarantees.Calls use calls_of
+from RattleGuarantees.Crates use CrateCode
+from RattleGuarantees.Guarantee use Claim
+from RattleGuarantees.Verified use IsVerified
+from RattleLanguage.Limits use CompilationConfig
+from RattleLanguage.Syntax use FunctionId
+from RattleLanguage.Target use x86_64
+from RattleLinux.SystemCalls use linux_calls
+from RattleLinuxInputs.Inputs use Inputs, linux_loader
+from RattleMini.Index use Indices, source_of
+from package.Told use answers_tell
+from Wasm.Encoder use after_bodies
+from Wasm.File use File, bytes_in, joined, size_of
+from Wasm.Parts use Coded, Part, Parted, all_types, before, flat, from_parts, one_file
+from Wasm.Promise use FileKeeps
+from Wasm.Syntax use Module
+from WasmBackend.Loading use AreIndices, no_inputs
+from WasmBackend.Program use Layout, module_of
+from WasmBackend.Proof.PlatformOptimized.ArePassed use as_written
+from WasmBackend.Proof.Promised use Stable, verified_keeps
+from WasmBackend.Told use Told
+from WasmBackend.Telling use silent
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌++◌
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, ◌≡◌
+
+-- The module that a build found, and what is left to compute of it once its functions' parts are known. If it found none, that is not valid.
+abbrev pub module_in : Option Module → Module
+module_in (some m) = m
+module_in none = record { imports = []; functions = []; table = []; globals = []; pages = 0; max_pages = 0; data_segments = [] }
+
+abbrev pub begins : Option Module → List Part → (size : ℕ) → Bool × List ℕ
+begins (some m) ps size = before m ps size
+begins none _ _ = (false, [])
+
+calls_tell : {P : (input answer : List ℕ) → Type 0} (events : List Event) → AlwaysOfCalls (Answers P) events → Told P (calls_of events)
+calls_tell {P} events always = elim (always_of_calls (Answers P) events always) [
+  | inl nothing ↦ subst (Told P) nothing (silent {P = P} [] refl)
+  | inr calls ↦ answers_tell (calls_of events) calls
+]
+
+mod _ {P : (input answer : List ℕ) → Type 0} (stable : Stable P) {limits : CompilationConfig} {crates : List CrateCode} {it : Indices}
+    {main : FunctionId} {claim : Inputs → Claim {0, 0}}
+    (says : (events : List Event) → (claim no_inputs).always events → AlwaysOfCalls (Answers P) events)
+    (verified : IsVerified x86_64 limits linux_calls linux_loader crates main claim) (layout : Layout) (file : File)
+    (are : AreIndices limits crates it main layout.statics)
+    where
+  -- The file in three: what stands before the functions' bytes, each function's bytes, and what stands behind them.
+  mod _ (groups : List (List Part)) (codes : List File) (front back : File) where
+    of_module : (found : Option Module) → module_of (source_of limits it main) layout ≡ found
+        → Parted (all_types (module_in found) (flat groups)) (module_in found) (module_in found).functions groups
+        → Coded (flat groups) codes
+        → begins found (flat groups) (size_of (one_file codes)) ≡ (true, bytes_in front)
+        → after_bodies (module_in found) ≡ bytes_in back
+        → joined (front ++ (one_file codes ++ back)) ≡ joined file
+        → FileKeeps P file
+    of_module none _ _ _ nothing _ _ = absurd (cc only (ap (λ (p : Bool × List ℕ). p.0) nothing))
+    of_module (some m) is parts coded begins ends same =
+        let (valid, bytes) = from_parts m groups codes front back file parts coded begins ends same in
+        (m, bytes, verified_keeps stable (λ events always. calls_tell events (says events always)) verified (as_written _) layout m is are valid)
+
+    -- What the backend gives for this program.
+    abbrev pub found : Option Module
+    found = module_of (source_of limits it main) layout
+
+    pub kept : Parted (all_types (module_in found) (flat groups)) (module_in found) (module_in found).functions groups
+        → Coded (flat groups) codes
+        → begins found (flat groups) (size_of (one_file codes)) ≡ (true, bytes_in front)
+        → after_bodies (module_in found) ≡ bytes_in back
+        → joined (front ++ (one_file codes ++ back)) ≡ joined file
+        → FileKeeps P file
+    kept = of_module _ refl

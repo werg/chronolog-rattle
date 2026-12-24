@@ -41,7 +41,8 @@ grep '^stub' items | cut -d' ' -f6- > stubs || :
 
 first="function_item (callee $main C.no_args)"
 grep -E '^(code|stub) ' items | cut -d' ' -f6- | grep -vxF "$first" | sed 's/^function_item //' > callees || :
-grep -E '^(data|constant|zeros|local) ' items | cut -d' ' -f6- > datums || :
+# (zeros last: what is behind the last other byte isn't written)
+{ grep -E '^(data|constant) ' items || :; grep -E '^(zeros|local) ' items || :; } | cut -d' ' -f6- > datums
 term() {
   printf 'record { callees = (callee %s C.no_args) ∷ ' "$main"
   while read -r it; do printf '(%s) ∷ ' "$it"; done < callees

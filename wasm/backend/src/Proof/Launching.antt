@@ -33,10 +33,10 @@ from RattleMini.Chunks use Datum, total
 from RattleMini.Item use Item, descriptor_item, static_item, table_item
 from RattleMini.Program use are_distinct, statics_with
 from RattleMini.Source use Source
-from WasmBackend.Program use Tree, data_bytes, datum_of, image, page, places_in, stack_bottom, stack_size
+from WasmBackend.Program use Data, Tree, data_bytes, datum_of, image, page, places_in, stack_bottom, stack_size
 from WasmBackend.Proof.Emitted use
     AllKept, Described, IsKept, Laid, address, distinct, each_is_kept, is_at, is_emitted, placement, program
-from WasmBackend.Proof.Segment use data_small, in_data, in_order
+from WasmBackend.Proof.Segment use by_cases, data_small, get_behind, in_data, in_order
 from WasmBackend.Proof.Starting use AreApart, IsEmitted, blocks_of, block_of, first_memory, place_of
 from native.Bool use eqb, leb, ltb
 from native.List use get_elem?, get_or, length
@@ -66,9 +66,9 @@ mod _ (source : Source) (statics : List StaticId) (tree : Tree)
     (fits : (item : Item) (offset : ℕ) → places_in tree item ≡ some offset → offset < 2 ^ 31)
     (are_kept : AllKept source (places_in tree) statics)
     (once : are_distinct statics ≡ true)
-    (datums : List Item) (bytes : List ℕ)
+    (datums : List Item) (bytes : Data)
     (has_bytes : data_bytes source statics (places_in tree) 0 datums ≡ some bytes)
-    (small : image + length bytes + 8 < 2 ^ 31)
+    (small : image + bytes.end + 8 < 2 ^ 31)
     (from_datums : (id : StaticId) (offset : ℕ) → places_in tree (static_item id) ≡ some offset
       → (j : ℕ) × (get_elem? datums j ≡ some (static_item id))) where
   abbrev pub mir : Program
@@ -330,7 +330,7 @@ mod _ (source : Source) (statics : List StaticId) (tree : Tree)
 
   pub in_table : (a : ℕ) → in_tables a ≡ true
       → (j : ℕ) × (item : Item) × (get_elem? datums j ≡ some item) × (is_table_part item ≡ true)
-        × (h : Holds a item) × (h.at + total h.datum.chunks ≤ length bytes)
+        × (h : Holds a item) × (h.at + total h.datum.chunks ≤ bytes.end)
   in_table a passes =
       let (j, item, found, test) =
         any_found (λ (it : Item). is_table_part it && holds_at a it) datums passes in
@@ -426,28 +426,35 @@ mod _ (source : Source) (statics : List StaticId) (tree : Tree)
 
   -- ---- The module's store, and the setting
 
-  mod _ (m : Module) (has_segments : m.data_segments ≡ [ record { start = image; contents = bytes } ])
-      (has_pages : m.pages ≡ (image + length bytes) / page + 2) where
+  mod _ (m : Module) (has_segments : m.data_segments ≡ [ record { start = image; contents = bytes.contents } ])
+      (has_pages : m.pages ≡ (image + bytes.end) / page + 2) where
     abbrev pub store_bytes : ℕ → ℕ
     store_bytes = (initial m).memory.bytes
 
     pub store_at : (a : ℕ)
         → store_bytes a
-          ≡ cond (leb image a && ltb a (image + length bytes)) (get_or bytes (a - image) 0) 0
-    store_at a = initial_bytes m image bytes has_segments a
+          ≡ cond (leb image a && ltb a (image + length bytes.contents)) (get_or bytes.contents (a - image) 0) 0
+    store_at a = initial_bytes m image bytes.contents has_segments a
 
     pub store_small : (a : ℕ) → store_bytes a < 256
     store_small a =
         subst (λ n. n < 256) (sym (store_at a))
-          (cond_small (leb image a && ltb a (image + length bytes)) (get_or bytes (a - image) 0)
+          (cond_small (leb image a && ltb a (image + length bytes.contents)) (get_or bytes.contents (a - image) 0)
             (data_small source statics (places_in tree) (address source statics tree)
               (is_at source statics tree) 0 datums bytes has_bytes (a - image)))
 
-    pub store_in : (a : ℕ) → image ≤ a → a < image + length bytes
-        → store_bytes a ≡ get_or bytes (a - image) 0
+    pub store_in : (a : ℕ) → image ≤ a → a < image + bytes.end
+        → store_bytes a ≡ get_or bytes.contents (a - image) 0
     store_in a low high =
-        let inside : (leb image a && ltb a (image + length bytes)) ≡ true = grind_qf only (low, high) in
-        store_at a ∙ ap (λ c. cond c (get_or bytes (a - image) 0) 0) inside
+        store_at a ∙ elim (by_cases (ltb a (image + length bytes.contents))) [
+          | inl inside ↦
+              let both : (leb image a && ltb a (image + length bytes.contents)) ≡ true = grind_qf only (low, inside) in
+              ap (λ c. cond c (get_or bytes.contents (a - image) 0) 0) both
+          | inr behind ↦
+              let both : (leb image a && ltb a (image + length bytes.contents)) ≡ false = grind_qf only behind in
+              ap (λ c. cond c (get_or bytes.contents (a - image) 0) 0) both
+              ∙ sym (get_behind bytes.contents (a - image) (grind_qf only behind))
+        ]
 
     abbrev pub image_here : Image
     image_here = record {
@@ -483,19 +490,19 @@ mod _ (source : Source) (statics : List StaticId) (tree : Tree)
 
     -- Every address that MIR or the image has is in the stack or the data segment.
     pub in_block_any : (a : ℕ) → any (has_byte a) memory ≡ true
-        → (image ≤ a) × (a < image + length bytes)
+        → (image ≤ a) × (a < image + bytes.end)
     in_block_any a passes =
         let (k, block, found, has) = any_found (has_byte a) memory passes in
         let (at, low, high) = in_block k block a found (grind_qf only has) in
         (omega only low, omega only (high, at.full.1.inside))
 
-    pub in_image : (a : ℕ) → in_tables a ≡ true → (image ≤ a) × (a < image + length bytes)
+    pub in_image : (a : ℕ) → in_tables a ≡ true → (image ≤ a) × (a < image + bytes.end)
     in_image a passes =
         let (_, _, _, _, h, bound) = in_table a passes in
         (omega only h.inside.0, omega only (h.inside.1, bound))
 
     abbrev pub Somewhere : ℕ → Type 0
-    Somewhere a = (stack_bottom ≤ a) × (a < image + length bytes)
+    Somewhere a = (stack_bottom ≤ a) × (a < image + bytes.end)
 
     pub somewhere : (a : ℕ)
         → (any (has_byte a) memory || in_range (range stack_bottom stack_size) a
@@ -622,7 +629,7 @@ mod _ (source : Source) (statics : List StaticId) (tree : Tree)
         let small_i : i < full.0.layout.size = omega only (low, high, start) in
         let byte_is : store_bytes a ≡ byte_at (address source statics tree) full.1.datum.chunks i =
           store_in a (omega only low) (omega only (high, full.1.inside))
-          ∙ ap (λ k. get_or bytes k 0) (omega only (low, start))
+          ∙ ap (λ k. get_or bytes.contents k 0) (omega only (low, start))
           ∙ full.1.in_segment i small_i in
         let encodes = full.1.encodes i small_i memory reals in
         subst (λ x. Encodes (Described source statics tree) memory x (store_bytes a)) (sym contents_is)
@@ -630,7 +637,7 @@ mod _ (source : Source) (statics : List StaticId) (tree : Tree)
             encodes)
 
     -- The thread locals' areas are in the data segment (`Held.locals_in_segment`).
-    pub shown : ((a : ℕ) → InArea source.declarations image (places_in tree) a → a < image + length bytes)
+    pub shown : ((a : ℕ) → InArea source.declarations image (places_in tree) a → a < image + bytes.end)
         → Shown setting_here image (places_in tree) memory store_bytes (initial m)
     shown in_segment =
         let image_value : image ≡ 1114112 = refl in

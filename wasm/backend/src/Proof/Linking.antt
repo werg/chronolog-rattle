@@ -29,7 +29,7 @@ from Wasm.Interpreter use Host
 from std.List use ◌++◌
 from WasmBackend.Words use Frame
 from WasmBackend.Program use
-    Layout, Tree, datum_of, find, frame_for, functions_of, insert, laid, leaf, module_of, node,
+    Data, Layout, Tree, datum_of, find, frame_for, functions_of, insert, laid, leaf, module_of, node,
     numbered, page, places_in, stack_bottom, data_bytes, has_static, image, main_is_first
 from native.Bool use eqb, ltb
 from native.List use get_elem?, length
@@ -163,7 +163,7 @@ placed source layout m is_module =
     let (_, _, r1) = bind_found (only_if (Listed source layout found.0) tt) _ r1 in
     let (bytes, _, r2) =
       bind_found (data_bytes source layout.statics (places_in found.0) 0 layout.datums) _ r1 in
-    let (_, _, r2) = bind_found (only_if (ltb (image + length bytes + 8) (2 ^ 31)) tt) _ r2 in
+    let (_, _, r2) = bind_found (only_if (ltb (image + bytes.end + 8) (2 ^ 31)) tt) _ r2 in
     let is_m = some-injective _ _ r2 in
     (found.0, found.1, is_laid, λ c index at.
       let (j, is_index, is_j) = from_numbered c index
@@ -201,7 +201,7 @@ module_helps h source layout m is_module =
     let (_, _, r1) = bind_found (only_if (Listed source layout found.0) tt) _ r1 in
     let (bytes, _, r2) =
       bind_found (data_bytes source layout.statics (places_in found.0) 0 layout.datums) _ r1 in
-    let (_, _, r2) = bind_found (only_if (ltb (image + length bytes + 8) (2 ^ 31)) tt) _ r2 in
+    let (_, _, r2) = bind_found (only_if (ltb (image + bytes.end + 8) (2 ^ 31)) tt) _ r2 in
     subst (Helps h) (some-injective _ _ r2) (helps_of h _ refl refl refl)
 
 -- The module imports the host's six functions, and its memory may grow to 2^16 pages.
@@ -217,7 +217,7 @@ module_hosts source layout m is_module =
     let (_, _, r1) = bind_found (only_if (Listed source layout found.0) tt) _ r1 in
     let (bytes, _, r2) =
       bind_found (data_bytes source layout.statics (places_in found.0) 0 layout.datums) _ r1 in
-    let (_, _, r2) = bind_found (only_if (ltb (image + length bytes + 8) (2 ^ 31)) tt) _ r2 in
+    let (_, _, r2) = bind_found (only_if (ltb (image + bytes.end + 8) (2 ^ 31)) tt) _ r2 in
     let same = some-injective _ _ r2 in
     (ap (λ (mm : Module). mm.imports) (sym same), ap (λ (mm : Module). mm.max_pages) (sym same))
 
@@ -330,7 +330,7 @@ at_index source layout m is_module =
     let (_, _, r1) = bind_found (only_if (Listed source layout found.0) tt) _ r1 in
     let (bytes, _, r2) =
       bind_found (data_bytes source layout.statics (places_in found.0) 0 layout.datums) _ r1 in
-    let (_, _, r2) = bind_found (only_if (ltb (image + length bytes + 8) (2 ^ 31)) tt) _ r2 in
+    let (_, _, r2) = bind_found (only_if (ltb (image + bytes.end + 8) (2 ^ 31)) tt) _ r2 in
     let is_m = some-injective _ _ r2 in
     (found.0, found.1, is_laid, λ j c is_j.
       let nine : first_own + j ≡ suc (suc (suc (suc (suc (suc (suc (suc (suc j)))))))) =
@@ -444,11 +444,11 @@ item_from source layout tree end is_laid item offset not_function found =
 pub segment_of : (source : Source) (layout : Layout) (m : Module) → module_of source layout ≡ some m
     → (tree : Tree) × (end : ℕ)
       × (laid source layout.statics 0 layout.datums (numbered 0 layout.callees leaf) ≡ some (tree, end))
-      × (bytes : List ℕ)
+      × (bytes : Data)
       × (data_bytes source layout.statics (places_in tree) 0 layout.datums ≡ some bytes)
-      × (image + length bytes + 8 < 2 ^ 31)
-      × (m.data_segments ≡ [ record { start = image; contents = bytes } ])
-      × (m.pages ≡ (image + length bytes) / page + 2)
+      × (image + bytes.end + 8 < 2 ^ 31)
+      × (m.data_segments ≡ [ record { start = image; contents = bytes.contents } ])
+      × (m.pages ≡ (image + bytes.end) / page + 2)
 unfolding module_of
 segment_of source layout m is_module =
     let (found, is_laid, r1) =
@@ -459,7 +459,7 @@ segment_of source layout m is_module =
     let (_, _, r1) = bind_found (only_if (Listed source layout found.0) tt) _ r1 in
     let (bytes, has_bytes, r2) =
       bind_found (data_bytes source layout.statics (places_in found.0) 0 layout.datums) _ r1 in
-    let (_, passes, r2) = bind_found (only_if (ltb (image + length bytes + 8) (2 ^ 31)) tt) _ r2 in
+    let (_, passes, r2) = bind_found (only_if (ltb (image + bytes.end + 8) (2 ^ 31)) tt) _ r2 in
     let is_m = some-injective _ _ r2 in
     (found.0, found.1, is_laid, bytes, has_bytes, grind_qf only (only_if_found _ tt passes).0,
       ap (λ (it : Module). it.data_segments) (sym is_m),

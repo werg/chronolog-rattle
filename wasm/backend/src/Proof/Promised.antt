@@ -72,7 +72,7 @@ each_stable _ _ [] _ = tt
 each_stable Q stable (first ∷ rest) never =
     (stable first (λ no. never (λ all. no all.0)), each_stable Q stable rest (λ no. never (λ all. no all.1)))
 
-stable_ℕ : (a b : ℕ) → ¬ (¬ (a ≡ b)) → a ≡ b
+pub stable_ℕ : (a b : ℕ) → ¬ (¬ (a ≡ b)) → a ≡ b
 stable_ℕ a b never = elim (ℕ_discrete a b) [ yes same ↦ same | no differ ↦ absurd (never differ) ]
 
 -- Every equation between lists of numbers is stable.
@@ -108,7 +108,7 @@ last_function source layout m is_module =
     let (_, _, r1) = bind_found (only_if (Listed source layout found.0) tt) _ r1 in
     let (bytes, _, r2) =
       bind_found (data_bytes source layout.statics (places_in found.0) 0 layout.datums) _ r1 in
-    let (_, _, r2) = bind_found (only_if (ltb (image + length bytes + 8) (2 ^ 31)) tt) _ r2 in
+    let (_, _, r2) = bind_found (only_if (ltb (image + bytes.end + 8) (2 ^ 31)) tt) _ r2 in
     let same = some-injective _ _ r2 in
     let frame = frame_for source found.0 in
     let fs = functions_of source frame layout.callees in

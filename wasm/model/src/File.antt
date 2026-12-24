@@ -1,0 +1,79 @@
+-- A file as numbers, which are fewer than its bytes. How it is cut makes no difference: two that come to the same number have the same bytes.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌^◌
+from native.List use length
+from native.Nat use div-div-eq-div-mul, mod-add-div, mod-one, mul_assoc, pow-succ'
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+-- Of each piece how many bytes it has, and these as one number, the lowest first.
+abbrev pub File : Type 0
+File = List (ℕ × ℕ)
+
+unfoldable pub piece : (count n : ℕ) → (rest : List ℕ) → List ℕ
+piece zero _ rest = rest
+piece (suc count) n rest = n % 256 ∷ piece count (n / 256) rest
+
+unfoldable pub bytes_in : File → List ℕ
+bytes_in [] = []
+bytes_in ((count, n) ∷ rest) = piece count n (bytes_in rest)
+
+unfoldable pub size_of : File → ℕ
+size_of [] = 0
+size_of ((count, _) ∷ rest) = count + size_of rest
+
+-- The file in one piece.
+unfoldable pub joined : File → ℕ × ℕ
+joined [] = (0, 0)
+joined ((count, n) ∷ rest) =
+    let later = joined rest in (count + later.0, n % 256 ^ count + 256 ^ count * later.1)
+
+piece_append : (count n : ℕ) (a b : List ℕ) → piece count n a ++ b ≡ piece count n (a ++ b)
+unfolding piece
+piece_append zero _ _ _ = refl
+piece_append (suc count) n a b = ap (λ r. n % 256 ∷ r) (piece_append count (n / 256) a b)
+
+pub bytes_append : (a b : File) → bytes_in (a ++ b) ≡ bytes_in a ++ bytes_in b
+unfolding bytes_in
+bytes_append [] _ = refl
+bytes_append ((count, n) ∷ rest) b =
+    ap (piece count n) (bytes_append rest b) ∙ sym (piece_append count n (bytes_in rest) (bytes_in b))
+
+piece_length : (count n : ℕ) (rest : List ℕ) → length (piece count n rest) ≡ count + length rest
+unfolding piece
+piece_length zero _ _ = omega
+piece_length (suc count) n rest = omega (piece_length count (n / 256) rest)
+
+pub bytes_length : (f : File) → length (bytes_in f) ≡ size_of f
+unfolding bytes_in size_of
+bytes_length [] = refl
+bytes_length ((count, n) ∷ rest) = piece_length count n (bytes_in rest) ∙ ap (λ r. count + r) (bytes_length rest)
+
+-- What is below 256 parts, and what is above.
+low_first : (q n later : ℕ) → n % (256 * q) + 256 * q * later ≡ n % 256 + 256 * (n / 256 % q + q * later)
+low_first q n later =
+    omega (mod-add-div n (256 * q), mod-add-div n 256, mod-add-div (n / 256) q, div-div-eq-div-mul n 256 q,
+      mul_assoc 256 q (n / 256 / q), ap (λ d. 256 * q * d) (div-div-eq-div-mul n 256 q), mul_assoc 256 q later)
+
+joins : (count n more later : ℕ) (rest : List ℕ)
+    → piece count n (piece more later rest) ≡ piece (count + more) (n % 256 ^ count + 256 ^ count * later) rest
+unfolding piece
+joins zero n more later rest = ap₂ (λ c l. piece c l rest) omega (omega (mod-one n))
+joins (suc count) n more later rest =
+    let q = 256 ^ count in
+    let all = n % 256 ^ suc count + 256 ^ suc count * later in
+    let is : all ≡ n % 256 + 256 * (n / 256 % q + q * later) = rw (pow-succ' 256 count) (low_first q n later) in
+    let first : all % 256 ≡ n % 256 = omega is in
+    let counts : suc (count + more) ≡ suc count + more = omega in
+    let others : all / 256 ≡ n / 256 % q + q * later = omega is in
+    ap (λ r. n % 256 ∷ r) (joins count (n / 256) more later rest)
+      ∙ ap₂ (λ a b. a ∷ piece (count + more) b rest) (sym first) (sym others)
+      ∙ ap (λ c. piece c all rest) counts
+
+pub as_joined : (f : File) → bytes_in f ≡ piece (joined f).0 (joined f).1 []
+unfolding bytes_in piece joined
+as_joined [] = refl
+as_joined ((count, n) ∷ rest) = ap (piece count n) (as_joined rest) ∙ joins count n (joined rest).0 (joined rest).1 []
+
+pub same_bytes : (a b : File) → joined a ≡ joined b → bytes_in a ≡ bytes_in b
+same_bytes a b same = as_joined a ∙ ap (λ (j : ℕ × ℕ). piece j.0 j.1 []) same ∙ sym (as_joined b)

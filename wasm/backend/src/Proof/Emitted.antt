@@ -34,7 +34,7 @@ from RattleMini.Source use Source, program_with
 from RattleMiniProof.Data.Constants use AreRight, gives
 from RattleMiniProof.Host use Describes, IsAt
 from RattleMiniProof.Objects.Layouts use extent_agrees
-from WasmBackend.Program use Tree, data_bytes, datum_of, has_static, image, places_in
+from WasmBackend.Program use Data, Tree, data_bytes, datum_of, has_static, image, places_in
 from RattleMiniProof.Data.Chunks use byte_at
 from WasmBackend.Proof.Segment use Placed, in_data
 from WasmBackend.Proof.Starting use IsEmitted
@@ -316,9 +316,9 @@ mod _ (source : Source) (statics : List StaticId) (tree : Tree) where
     }
 
     -- The data segment's bytes, and every placed datum among them.
-    mod _ (datums : List Item) (bytes : List ℕ)
+    mod _ (datums : List Item) (bytes : Data)
         (has_bytes : data_bytes source statics places 0 datums ≡ some bytes)
-        (small : image + length bytes + 8 < 2 ^ 31)
+        (small : image + bytes.end + 8 < 2 ^ 31)
         (from_datums : (id : StaticId) (offset : ℕ) → places (static_item id) ≡ some offset
           → (j : ℕ) × (get_elem? datums j ≡ some (static_item id))) where
 
@@ -333,10 +333,10 @@ mod _ (source : Source) (statics : List StaticId) (tree : Tree) where
         pub has_at : places (static_item item.id) ≡ some at
         pub is_start : placement.of_static item.id ≡ image + at
         pub size : total datum.chunks ≡ it.layout.size
-        pub inside : at + it.layout.size ≤ length bytes
+        pub inside : at + it.layout.size ≤ bytes.end
         pub encodes : (i : ℕ) → i < it.layout.size → Stands (it.bytes i) (byte_at address datum.chunks i)
         pub in_segment : (i : ℕ) → i < it.layout.size
-            → get_or bytes (at - 0 + i) 0 ≡ byte_at address datum.chunks i
+            → get_or bytes.contents (at - 0 + i) 0 ≡ byte_at address datum.chunks i
 
       pub is_emitted : (item : Static) → IsKept source places item.id item
           → (it : IsEmitted program placement is_for_x86 item) × Laid item it
@@ -404,5 +404,5 @@ mod _ (source : Source) (statics : List StaticId) (tree : Tree) where
               encodes = λ i inside.
                   subst (λ (cs : List Chunk). Stands (represents.bytes i) (byte_at address cs i))
                     (ap (λ (d : Datum). d.chunks) is_own) (represents.each i inside);
-              in_segment = λ i inside. (placed.each i (omega only (inside, total_is))).0;
+              in_segment = λ i inside. placed.each i (omega only (inside, total_is));
             })

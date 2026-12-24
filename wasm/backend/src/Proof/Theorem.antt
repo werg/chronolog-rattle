@@ -23,7 +23,7 @@ from Wasm.Interpreter use Host, run
 from Wasm.Observed use initial
 from Wasm.Syntax use Module
 from WasmBackend.Program use
-    main_is_first,
+    Data, main_is_first,
     Layout, Tree, data_bytes, entry, has_static, image, laid, leaf, module_of, numbered, page,
     places_in
 from WasmBackend.Proof.Emitted use is_at, placement, program
@@ -87,19 +87,19 @@ mod _ (source : Source) (layout : Layout) (m : Module) (is_module : module_of so
       laid source layout.statics 0 layout.datums (numbered 0 layout.callees leaf) ≡ some (tree, end)
   is_laid = (segment_of source layout m is_module).2
 
-  abbrev pub bytes : List ℕ
+  abbrev pub bytes : Data
   bytes = (segment_of source layout m is_module).3
 
   pub has_bytes : data_bytes source layout.statics (places_in tree) 0 layout.datums ≡ some bytes
   has_bytes = (segment_of source layout m is_module).4
 
-  pub small : image + length bytes + 8 < 2 ^ 31
+  pub small : image + bytes.end + 8 < 2 ^ 31
   small = (segment_of source layout m is_module).5
 
-  pub has_segments : m.data_segments ≡ [ record { start = image; contents = bytes } ]
+  pub has_segments : m.data_segments ≡ [ record { start = image; contents = bytes.contents } ]
   has_segments = (segment_of source layout m is_module).6
 
-  pub has_pages : m.pages ≡ (image + length bytes) / page + 2
+  pub has_pages : m.pages ≡ (image + bytes.end) / page + 2
   has_pages = (segment_of source layout m is_module).7
 
   pub fits : (item : Item) (offset : ℕ) → places_in tree item ≡ some offset → offset < 2 ^ 31

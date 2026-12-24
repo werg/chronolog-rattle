@@ -24,9 +24,9 @@ fn put(bytes: &mut [u8; 33], at: usize, word: u64) {
 #[unconfined]
 fn main() -> u8 {
     let mut given = [0u8; 65];
-    if chronolog::input(&mut given) != 64 {
+    let Some(64) = answers::input(&mut given) else {
         return 1;
-    }
+    };
     let (w0, c0) = word(&given, 24).carrying_add(word(&given, 56), false);
     let (w1, c1) = word(&given, 16).carrying_add(word(&given, 48), c0);
     let (w2, c2) = word(&given, 8).carrying_add(word(&given, 40), c1);
@@ -37,5 +37,5 @@ fn main() -> u8 {
     put(&mut sum, 9, w2);
     put(&mut sum, 17, w1);
     put(&mut sum, 25, w0);
-    if chronolog::answer(&sum) { 0 } else { 1 }
+    if answers::answer(&sum) { 0 } else { 1 }
 }

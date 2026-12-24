@@ -439,7 +439,7 @@ tabled_here source layout m is_module =
     let (_, _, r1) = bind_found (only_if (Listed source layout found.0) tt) _ r1 in
     let (bytes, _, r2) =
       bind_found (data_bytes source layout.statics (places_in found.0) 0 layout.datums) _ r1 in
-    let (_, _, r2) = bind_found (only_if (ltb (image + length bytes + 8) (2 ^ 31)) tt) _ r2 in
+    let (_, _, r2) = bind_found (only_if (ltb (image + bytes.end + 8) (2 ^ 31)) tt) _ r2 in
     let is_m = some-injective _ _ r2 in
     (found.0, found.1, is_laid, λ c index at.
       let (j, is_index, is_j) = from_numbered layout.callees c index

@@ -255,8 +255,10 @@ fn write_all(vs: &Vals, out: &mut [u8], at: usize) -> Option<usize> {
 #[unconfined]
 fn main() -> u8 {
     let mut room = [0u8; ROOM];
-    let len = chronolog::input(&mut room);
-    if len < 4 || len == ROOM {
+    let Some(len) = answers::input(&mut room) else {
+        return 1;
+    };
+    if len < 4 {
         return 1;
     }
     let size = (room[0] as usize) << 24 | (room[1] as usize) << 16 | (room[2] as usize) << 8 | room[3] as usize;
@@ -270,6 +272,6 @@ fn main() -> u8 {
     let mut out = [0u8; ROOM];
     match write(&value, &mut out, 0) {
         None => 1,
-        Some(end) => if chronolog::answer(&out[..end]) { 0 } else { 1 },
+        Some(end) => if answers::answer(&out[..end]) { 0 } else { 1 },
     }
 }

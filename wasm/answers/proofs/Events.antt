@@ -1,6 +1,6 @@
 -- What one more read, the last read and the one write do to the calls so far.
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌≤◌
-from Rattle.chronolog.specs use Gives, HasRead, OnlyReads, is_read
+from Rattle.answers.specs use Gives, HasRead, OnlyReads, is_read
 from Rattle.std.specs.Lemmas.Io use all_and_one_more, count_is, is_a_read, read_adds_input
 from Rattle.std.specs.System.Io use Exchange, Reads, StartsWith, Writes, bytes_in, bytes_read
 from RattleIntegers.Integer use pos

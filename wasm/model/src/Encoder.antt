@@ -225,12 +225,12 @@ mod _ (types : FunctionType → ℕ) where
   local_groups [] = []
   local_groups (ty ∷ rest) = 0x01 ∷ ty_code ty ∷ local_groups rest
 
-  function_body : Function → Bytes
+  pub function_body : Function → Bytes
   function_body f =
       let body = vector (length f.locals) (local_groups f.locals) ++ code f.body ++ [ 0x0b ] in
       number (length body) ++ body
 
-  bodies : List Function → Bytes
+  unfoldable pub bodies : List Function → Bytes
   bodies [] = []
   bodies (f ∷ rest) = function_body f ++ bodies rest
 
@@ -250,24 +250,24 @@ mutual
   instr_names (call_indirect type) = [ type ]
   instr_names _ = []
 
-  code_names : Code → List FunctionType
+  pub code_names : Code → List FunctionType
   code_names done = []
   code_names (first ⨾ rest) = instr_names first ++ code_names rest
 
-own_types : List Function → List FunctionType
+unfoldable pub own_types : List Function → List FunctionType
 own_types [] = []
 own_types (f ∷ rest) = f.type ∷ own_types rest
 
-body_names : List Function → List FunctionType
+unfoldable pub body_names : List Function → List FunctionType
 body_names [] = []
 body_names (f ∷ rest) = code_names f.body ++ body_names rest
 
-type_index : (start : ℕ) → List FunctionType → FunctionType → ℕ
+pub type_index : (start : ℕ) → List FunctionType → FunctionType → ℕ
 type_index start [] _ = start
 type_index start (found ∷ rest) type =
     cond (same_type found type) start (type_index (suc start) rest type)
 
-indices : (start : ℕ) → List Function → Bytes
+indices : {A : Type 0} → (start : ℕ) → List A → Bytes
 indices _ [] = []
 indices start (_ ∷ rest) = number start ++ indices (suc start) rest
 
@@ -305,7 +305,7 @@ data_entries (it ∷ rest) =
     0x00 ∷ constant (i32_of it.start) ++ 0x0b ∷ vector (length it.contents) it.contents
     ++ data_entries rest
 
-exports_own : (first start : ℕ) → List Function → Bytes
+exports_own : {A : Type 0} → (first start : ℕ) → List A → Bytes
 exports_own _ _ [] = []
 exports_own first start (_ ∷ rest) =
     let name = 102 ∷ digits start in
@@ -322,12 +322,13 @@ joined : List Bytes → Bytes
 joined [] = []
 joined (first ∷ rest) = first ++ joined rest
 
--- `imports_memory` takes the memory from the host as `host` `m`, with the same limits, in place of its own.
-pub encoded_as : (imports_memory : Bool) → Module → Bytes
-encoded_as imports_memory m =
-    let count = length m.functions in
+-- A file up to the bodies of its functions, which take `size` bytes: `own` are the functions' types, and `names` the types that they name. It
+-- reads the functions of `m` nowhere else. `imports_memory` takes the memory from the host as `host` `m`, with the same limits, in place of its own.
+pub before_bodies : (imports_memory : Bool) → Module → (own names : List FunctionType) (size : ℕ) → Bytes
+before_bodies imports_memory m own names size =
+    let count = length own in
     let first = length m.imports in
-    let types = m.imports ++ own_types m.functions ++ body_names m.functions in
+    let types = m.imports ++ own ++ names in
     let segments = elements 0 m.table in
     [ 0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00 ]
     ++ section 1 (vector (length types) (function_types types))
@@ -337,19 +338,27 @@ encoded_as imports_memory m =
           import_entries 0 m.imports
           ++ 0x04 ∷ 104 ∷ 111 ∷ 115 ∷ 116 ∷ 0x01 ∷ 109 ∷ 0x02 ∷ 0x01 ∷ number m.pages ++ number m.max_pages))
         (vector first (import_entries 0 m.imports)))
-    ++ section 3 (vector count (indices first m.functions))
+    ++ section 3 (vector count (indices first own))
     ++ section 4 (0x01 ∷ 0x70 ∷ 0x00 ∷ number (length m.table))
     ++ cond imports_memory [] (section 5 (0x01 ∷ 0x01 ∷ number m.pages ++ number m.max_pages))
     ++ section 6 (vector (length m.globals) (global_entries m.globals))
     ++ section 7 (
       vector (count + length m.globals + 1) (
-        exports_own first 0 m.functions
+        exports_own first 0 own
         ++ exports 103 0x03 0 m.globals
         ++ [ 0x01, 109, 0x02, 0x00 ]))
     ++ section 9 (vector (length segments) (joined segments))
-    ++ section 10 (vector count (bodies (type_index 0 types) m.functions))
-    ++ section 11 (vector (length m.data_segments) (data_entries m.data_segments))
+    ++ [ 10 ] ++ number (length (number count) + size) ++ number count
 
+pub after_bodies : Module → Bytes
+after_bodies m = section 11 (vector (length m.data_segments) (data_entries m.data_segments))
+
+unfoldable pub encoded_as : (imports_memory : Bool) → Module → Bytes
+encoded_as imports_memory m =
+    let own = own_types m.functions in
+    let names = body_names m.functions in
+    let functions = bodies (type_index 0 (m.imports ++ own ++ names)) m.functions in
+    before_bodies imports_memory m own names (length functions) ++ (functions ++ after_bodies m)
 
 pub encoded : Module → Bytes
 encoded = encoded_as false

@@ -30,7 +30,7 @@ from RattleMiniProof.Data.Encoding use digits_are_bytes
 from RattleMiniProof.Host use HasWord, IsAt
 from RattleMiniProof.Objects.Layouts use extent_agrees
 use WasmBackend.Program as P
-from WasmBackend.Program use Tree, data_bytes, datum_of, image, page, places_in
+from WasmBackend.Program use Data, Tree, data_bytes, datum_of, image, page, places_in
 from WasmBackend.Proof.Emitted use AllKept, address, is_at
 from WasmBackend.Proof.Image use HasTables
 from WasmBackend.Proof.Launching use
@@ -299,15 +299,15 @@ mod _ (source : Source) (statics : List StaticId) (tree : Tree)
     (fits : (item : Item) (offset : ℕ) → places_in tree item ≡ some offset → offset < 2 ^ 31)
     (are_kept : AllKept source (places_in tree) statics)
     (once : RattleMini.Program.are_distinct statics ≡ true)
-    (datums : List Item) (bytes : List ℕ)
+    (datums : List Item) (bytes : Data)
     (has_bytes : data_bytes source statics (places_in tree) 0 datums ≡ some bytes)
-    (small : image + length bytes + 8 < 2 ^ 31)
+    (small : image + bytes.end + 8 < 2 ^ 31)
     (from_datums : (id : StaticId) (offset : ℕ)
       → places_in tree (RattleMini.Item.static_item id) ≡ some offset
       → (j : ℕ) × (get_elem? datums j ≡ some (RattleMini.Item.static_item id)))
     (m : Module)
-    (has_segments : m.data_segments ≡ [ record { start = image; contents = bytes } ])
-    (has_pages : m.pages ≡ (image + length bytes) / page + 2)
+    (has_segments : m.data_segments ≡ [ record { start = image; contents = bytes.contents } ])
+    (has_pages : m.pages ≡ (image + bytes.end) / page + 2)
     (item_from : (item : Item) (offset : ℕ) → is_function item ≡ false
       → places_in tree item ≡ some offset
       → (j : ℕ) × (get_elem? datums j ≡ some item)) where
@@ -372,7 +372,7 @@ mod _ (source : Source) (statics : List StaticId) (tree : Tree)
                         has_bytes small from_datums m has_segments has_pages a))
                     none)
                 tables
-            ∙ ap some (stored ∙ ap (λ k. get_or bytes k 0) to_index ∙ (placed.each i inside).0);
+            ∙ ap some (stored ∙ ap (λ k. get_or bytes.contents k 0) to_index ∙ placed.each i inside);
       })
 
   table_is_there : (it : Concrete) (at : ℕ)
@@ -555,9 +555,9 @@ mod _ (source : Source) (statics : List StaticId) (tree : Tree)
     pub datum : Datum
     pub has_datum : datum_of source statics places (local_item id) ≡ some datum
     pub total_is : total datum.chunks ≡ area.layout.size
-    pub inside : area.offset + area.layout.size ≤ length bytes
+    pub inside : area.offset + area.layout.size ≤ bytes.end
     pub is_aligned : (image + area.offset) % area.layout.align ≡ 0
-    pub is_zero : (i : ℕ) → i < area.layout.size → get_or bytes (area.offset + i) 0 ≡ 0
+    pub is_zero : (i : ℕ) → i < area.layout.size → get_or bytes.contents (area.offset + i) 0 ≡ 0
 
   pub area_datum : (id : StaticId) (area : Area source.declarations image places id) → AreaDatum id area
   area_datum id area =
@@ -586,8 +586,8 @@ mod _ (source : Source) (statics : List StaticId) (tree : Tree)
               (subst (λ (d : Datum). (image + placed.at) % d.align ≡ 0) datum_is placed.is_aligned);
         is_zero = λ i early.
             let index_is : placed.at - 0 + i ≡ area.offset + i = omega only same_at in
-            ap (λ k. get_or bytes k 0) (sym index_is)
-            ∙ (placed.each i (omega only (early, total_is))).0
+            ap (λ k. get_or bytes.contents k 0) (sym index_is)
+            ∙ placed.each i (omega only (early, total_is))
             ∙ ap (λ (cs : List Chunk). byte_at here cs i) (ap (λ (d : Datum). d.chunks) datum_is)
             ∙ in_first here (zeros area.layout.size) [] i early;
       }
@@ -656,7 +656,7 @@ mod _ (source : Source) (statics : List StaticId) (tree : Tree)
       }
 
   pub locals_in_segment : (a : ℕ) → InArea source.declarations image places a
-      → a < image + length bytes
+      → a < image + bytes.end
   locals_in_segment a it =
       let d = area_datum it.id it.area in omega only (it.inside, d.inside)
 
@@ -749,7 +749,7 @@ mod _ (source : Source) (statics : List StaticId) (tree : Tree)
             store_in source statics tree is_for_x86 fits are_kept once datums bytes has_bytes small
               from_datums m has_segments has_pages a (omega only it.inside)
               (omega only (it.inside, d.inside))
-            ∙ ap (λ k. get_or bytes k 0) index_is
+            ∙ ap (λ k. get_or bytes.contents k 0) index_is
             ∙ d.is_zero i (omega only it.inside);
       }
 

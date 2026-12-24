@@ -84,6 +84,24 @@ numbered start (first ∷ rest) tree =
 
 -- ---- Data
 
+-- `a`, and `b` from place `size` on. What is left out is zero, as a module's memory is at first; so nothing stands for zeros at the end.
+unfoldable pub then_at : (size : ℕ) (a b : List ℕ) → List ℕ
+then_at _ a [] = a
+then_at size a (first ∷ rest) = a ++ (replicate (size - length a) 0 ++ (first ∷ rest))
+
+unfoldable pub are_zero : List ℕ → Bool
+are_zero [] = true
+are_zero (first ∷ rest) = eqb first 0 && are_zero rest
+
+-- The same bytes, or nothing if all are zero.
+unfoldable pub but_zeros : List ℕ → List ℕ
+but_zeros bytes = elim (are_zero bytes) [ true ↦ [] | false ↦ bytes ]
+
+-- The image: its first bytes, behind which all are zero, and where it ends.
+pub record Data : Type 0 where
+  pub contents : List ℕ
+  pub end : ℕ
+
 -- Eight bytes, the low first.
 unfoldable pub word_bytes : (count n : ℕ) → List ℕ
 word_bytes zero _ = []
@@ -119,15 +137,15 @@ mod _ (source : Source) (statics : List StaticId) where
     unfoldable pub chunk_bytes : List Chunk → Option (List ℕ)
     chunk_bytes [] = some []
     chunk_bytes (literal bytes ∷ rest) = bind (only_if (are_bytes bytes) tt) λ _.
-        bind (chunk_bytes rest) λ later. some (bytes ++ later)
+        bind (chunk_bytes rest) λ later. some (then_at (length bytes) (but_zeros bytes) later)
     chunk_bytes (zeros size ∷ rest) =
-        bind (chunk_bytes rest) λ later. some (replicate size 0 ++ later)
+        bind (chunk_bytes rest) λ later. some (then_at size [] later)
     chunk_bytes (pointer item addend ∷ rest) = bind (value_of item) λ n.
-        bind (chunk_bytes rest) λ later. some (word_bytes 8 (n + addend) ++ later)
+        bind (chunk_bytes rest) λ later. some (then_at 8 (word_bytes 8 (n + addend)) later)
 
     -- The image's bytes from `from`.
-    unfoldable pub data_bytes : (from : ℕ) → List Item → Option (List ℕ)
-    data_bytes _ [] = some []
+    unfoldable pub data_bytes : (from : ℕ) → List Item → Option Data
+    data_bytes from [] = some (record { contents = []; end = from })
     data_bytes from (item ∷ rest) = do
       it ← datum_of places item
       at ← places item
@@ -135,7 +153,10 @@ mod _ (source : Source) (statics : List StaticId) where
       _ ← only_if (leb from at && eqb ((image + at) % it.align) 0) tt
       bytes ← chunk_bytes it.chunks
       later ← data_bytes (at + total it.chunks) rest
-      some (replicate (at - from) 0 ++ (bytes ++ later))
+      some (record {
+        contents = then_at (at - from) [] (then_at (total it.chunks) bytes later.contents);
+        end = later.end;
+      })
 
 -- ---- The module
 
@@ -198,15 +219,15 @@ mod _ (source : Source) where
     _ ← only_if (all (has_static source (places_in found.0)) layout.statics && are_distinct layout.statics) tt
     let frame = frame_for found.0
     bytes ← data_bytes source layout.statics frame.places 0 layout.datums
-    _ ← only_if (ltb (image + length bytes + 8) (2 ^ 31)) tt
+    _ ← only_if (ltb (image + bytes.end + 8) (2 ^ 31)) tt
     some (record {
       imports = host_types;
       functions = helpers ++ functions_of frame layout.callees;
       table = table_of 0 (length layout.callees);
       globals = [];
-      pages = (image + length bytes) / page + 2;
+      pages = (image + bytes.end) / page + 2;
       max_pages = page;
-      data_segments = [ record { start = image; contents = bytes } ];
+      data_segments = [ record { start = image; contents = bytes.contents } ];
     })
 
   abbrev pub bytes_of : Layout → List ℕ

@@ -1,0 +1,140 @@
+-- A module's file and whether it is valid, from what each function gives by itself. A checker with little memory computes these one after the other.
+
+from Prim.Native.Nat use ℕ
+from Wasm.Encoder use after_bodies, before_bodies, bodies, body_names, code_names, encoded_as, function_body, own_types, type_index
+from Wasm.File use File, bytes_append, bytes_in, bytes_length, joined, same_bytes, size_of
+from Wasm.Syntax use Function, FunctionType, Module
+from Wasm.Valid use all_but_functions_fit, function_fits, functions_fit, is_valid
+from native.List use drop, length, take, take-append-drop
+from std.Bool use Bool, false, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌≡◌, ◌∙◌
+
+-- What a function gives the file: its type, those that its blocks and calls name, and its bytes.
+pub record Part : Type 0 where
+  pub type : FunctionType
+  pub names : List FunctionType
+  pub bytes : List ℕ
+
+abbrev pub types_in : List Part → List FunctionType
+types_in [] = []
+types_in (p ∷ rest) = p.type ∷ types_in rest
+
+abbrev pub names_in : List Part → List FunctionType
+names_in [] = []
+names_in (p ∷ rest) = p.names ++ names_in rest
+
+abbrev pub bytes_of : List Part → List ℕ
+bytes_of [] = []
+bytes_of (p ∷ rest) = p.bytes ++ bytes_of rest
+
+-- The bytes of each as a file of their own, and these one behind the other.
+abbrev pub Coded : List Part → List File → Type 0
+Coded [] [] = Unit
+Coded [] (_ ∷ _) = ⊥
+Coded (_ ∷ _) [] = ⊥
+Coded (p ∷ rest) (code ∷ codes) = (p.bytes ≡ bytes_in code) × Coded rest codes
+
+abbrev pub flat : List (List Part) → List Part
+flat [] = []
+flat (ps ∷ rest) = ps ++ flat rest
+
+abbrev pub one_file : List File → File
+one_file [] = []
+one_file (code ∷ codes) = code ++ one_file codes
+
+-- The parts of these functions, in a file with these types.
+unfoldable pub parted : (types : List FunctionType) → List Function → List Part
+parted _ [] = []
+parted types (f ∷ rest) =
+    record { type = f.type; names = code_names f.body; bytes = function_body (type_index 0 types) f } ∷ parted types rest
+
+-- The functions one group after the other: each has these parts, and is valid.
+abbrev pub Parted : (types : List FunctionType) → Module → List Function → List (List Part) → Type 0
+Parted _ _ fs [] = fs ≡ []
+Parted types m fs (ps ∷ rest) =
+    (parted types (take (length ps) fs) ≡ ps) × (functions_fit m (take (length ps) fs) ≡ true)
+      × Parted types m (drop (length ps) fs) rest
+
+abbrev pub all_types : Module → List Part → List FunctionType
+all_types m ps = m.imports ++ types_in ps ++ names_in ps
+
+-- What is left to compute once the parts are known: whether the rest is valid, and what stands before the functions' bytes.
+abbrev pub before : Module → List Part → (size : ℕ) → Bool × List ℕ
+before m ps size = (all_but_functions_fit m, before_bodies true m (types_in ps) (names_in ps) size)
+
+both : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+both true _ is = (refl, is)
+both false _ is = absurd (cc only is)
+
+mod _ (types : List FunctionType) where
+  own_are : (fs : List Function) → own_types fs ≡ types_in (parted types fs)
+  unfolding own_types parted
+  own_are [] = refl
+  own_are (f ∷ rest) = ap (λ r. f.type ∷ r) (own_are rest)
+
+  names_are : (fs : List Function) → body_names fs ≡ names_in (parted types fs)
+  unfolding body_names parted
+  names_are [] = refl
+  names_are (f ∷ rest) = ap (λ r. code_names f.body ++ r) (names_are rest)
+
+  bytes_are : (fs : List Function) → bodies (type_index 0 types) fs ≡ bytes_of (parted types fs)
+  unfolding bodies parted
+  bytes_are [] = refl
+  bytes_are (f ∷ rest) = ap (λ r. function_body (type_index 0 types) f ++ r) (bytes_are rest)
+
+  parted_append : (fs gs : List Function) → parted types (fs ++ gs) ≡ parted types fs ++ parted types gs
+  unfolding parted
+  parted_append [] gs = refl
+  parted_append (f ∷ rest) gs = ap (λ r. record { type = f.type; names = code_names f.body; bytes = function_body (type_index 0 types) f } ∷ r) (parted_append rest gs)
+
+  all_fit : (m : Module) (fs gs : List Function) → functions_fit m fs ≡ true → functions_fit m gs ≡ true → functions_fit m (fs ++ gs) ≡ true
+  unfolding functions_fit
+  all_fit m [] gs _ later = later
+  all_fit m (f ∷ rest) gs first later =
+      let (this, more) = both (function_fits m f) (functions_fit m rest) first in
+      ap₂ (λ a b. a && b) this (all_fit m rest gs more later)
+
+  pub together : (m : Module) (fs : List Function) (groups : List (List Part))
+      → Parted types m fs groups → (parted types fs ≡ flat groups) × (functions_fit m fs ≡ true)
+  unfolding parted functions_fit
+  together m fs [] none = (ap (parted types) none, ap (functions_fit m) none)
+  together m fs (ps ∷ rest) (first, fit, others) =
+      let now = take (length ps) fs in
+      let later = drop (length ps) fs in
+      let (parts, fits) = together m later rest others in
+      let whole = take-append-drop (length ps) fs in
+      (subst (λ gs. parted types gs ≡ ps ++ flat rest) whole (parted_append now later ∙ ap₂ (λ a b. a ++ b) first parts),
+        subst (λ gs. functions_fit m gs ≡ true) whole (all_fit m now later fit fits))
+
+coded : (ps : List Part) (codes : List File) → Coded ps codes → bytes_of ps ≡ bytes_in (one_file codes)
+unfolding bytes_in
+coded [] [] _ = refl
+coded [] (_ ∷ _) none = absurd none
+coded (_ ∷ _) [] none = absurd none
+coded (p ∷ rest) (code ∷ codes) (first, others) =
+    ap₂ (λ a b. a ++ b) first (coded rest codes others) ∙ sym (bytes_append code (one_file codes))
+
+-- The whole from its parts. Two files are compared as two numbers, however each is cut.
+pub from_parts : (m : Module) (groups : List (List Part)) (codes : List File) (front back file : File)
+    → Parted (all_types m (flat groups)) m m.functions groups
+    → Coded (flat groups) codes
+    → before m (flat groups) (size_of (one_file codes)) ≡ (true, bytes_in front)
+    → after_bodies m ≡ bytes_in back
+    → joined (front ++ (one_file codes ++ back)) ≡ joined file
+    → (is_valid m ≡ true) × (encoded_as true m ≡ bytes_in file)
+unfolding is_valid encoded_as
+from_parts m groups codes front back file parts are_coded front_is back_is same =
+    let ps = flat groups in
+    let types = all_types m ps in
+    let (all, fit) = together types m m.functions groups parts in
+    let own = own_are types m.functions ∙ ap types_in all in
+    let names = names_are types m.functions ∙ ap names_in all in
+    let code = bytes_are types m.functions ∙ ap bytes_of all ∙ coded ps codes are_coded in
+    let middle = one_file codes in
+    let as_files : encoded_as true m ≡ bytes_in front ++ (bytes_in middle ++ bytes_in back) =
+      cc only (own, names, code, back_is, bytes_length middle, ap (λ p. p.1) front_is) in
+    let one : bytes_in (front ++ (middle ++ back)) ≡ bytes_in front ++ (bytes_in middle ++ bytes_in back) =
+      bytes_append front (middle ++ back) ∙ ap (λ r. bytes_in front ++ r) (bytes_append middle back) in
+    (ap₂ (λ a b. a && b) fit (ap (λ p. p.0) front_is),
+      as_files ∙ sym one ∙ same_bytes (front ++ (middle ++ back)) file same)

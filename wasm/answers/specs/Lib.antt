@@ -1,5 +1,6 @@
 -- What a program says of its calls, if it reads its input to the end and then answers once at most.
-from Prim.Native.Nat use ℕ
+pub mod Lemmas
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌
 pub from Rattle.std.specs.System.Io use Own
 from Rattle.std.specs.System.Io use Exchange, bytes_in, is_transfer
 from RattleIntegers.Integer use pos
@@ -35,3 +36,17 @@ abbrev pub Answers : (Promise : (input answer : List ℕ) → Type 0) → List E
 Answers Promise calls =
     OnlyReads calls
     ⊎ ((reads : List Exchange) × (input answer : List ℕ) × HasRead reads input × Gives answer reads calls × Promise input answer)
+
+-- ---- Numbers as bytes
+
+-- Number `at` of a row of numbers of 8 bytes, each with the lowest byte first. Beyond the end the bytes count 0.
+abbrev pub word : List ℕ → ℕ → ℕ
+word bytes at =
+    let i = 8 * at in
+    let byte : ℕ → ℕ = λ place. get_or bytes place 0 in
+    byte i + 256 * (byte (i + 1) + 256 * (byte (i + 2) + 256 * byte (i + 3)))
+      + 4294967296 * (byte (i + 4) + 256 * (byte (i + 5) + 256 * (byte (i + 6) + 256 * byte (i + 7))))
+
+-- The numbers themselves, and 0 for each beyond them.
+abbrev pub number : List ℕ → ℕ → ℕ
+number words at = get_or words at 0

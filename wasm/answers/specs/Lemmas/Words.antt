@@ -1,0 +1,36 @@
+-- Numbers as bytes, for the proofs of programs that answer.
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.answers.specs use word
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from native.List use
+    get_elem?, get_elem?-eq-get_or, get_or, get_or-eq_default, get_or-set-ne, get_or-set_same, get_or-take, length, set, take
+from std.List use List
+from std.Logic use ◌≢◌
+from std.Option use some
+from std.Path use refl, sym, ◌≡◌
+
+-- A place of a list as a number.
+pub is_at : {l : List ℕ} {i v : ℕ} → get_elem? l i ≡ some v → get_or l i 0 ≡ v
+is_at {l} {i} is = grind only (get_elem?-eq-get_or l 0 (at_bound l i is), is)
+
+pub nothing_at : {l : List ℕ} {i : ℕ} → length l ≤ i → get_or l i 0 ≡ 0
+nothing_at {l} = get_or-eq_default l 0
+
+pub put_at : (l : List ℕ) {i v x : ℕ} → get_elem? l i ≡ some x → get_or (set l i v) i 0 ≡ v
+put_at l {i} {v} is = get_or-set_same l i v 0 (at_bound l i is)
+
+pub put_beside : (l : List ℕ) {i j v : ℕ} → j ≢ i → get_or (set l i v) j 0 ≡ get_or l j 0
+put_beside l {i} {j} {v} other = get_or-set-ne l i j v 0 λ same. other (sym same)
+
+-- A number below 2^64 is its eight bytes.
+pub eight_bytes : (v : ℕ) → v < 18446744073709551616
+    → v % 256 + 256 * (v / 256 % 256 + 256 * (v / 65536 % 256 + 256 * (v / 16777216 % 256)))
+        + 4294967296 * (v / 4294967296 % 256 + 256 * (v / 1099511627776 % 256 + 256 * (v / 281474976710656 % 256 + 256 * (v / 72057594037927936 % 256)))) ≡ v
+eight_bytes v small = omega
+
+-- A program's room is longer than its input. The numbers of the input are those of the room.
+pub word_taken : (n : ℕ) (all : List ℕ) (at : ℕ) → 8 * at + 8 ≤ n → word (take n all) at ≡ word all at
+word_taken n all at inside =
+    let same : (j : ℕ) → j < 8 → get_or (take n all) (8 * at + j) 0 ≡ get_or all (8 * at + j) 0 =
+      λ j few. get_or-take n all (8 * at + j) 0 (omega only (few, inside)) in
+    rw (get_or-take n all (8 * at) 0 (omega only inside), same 1 omega, same 2 omega, same 3 omega, same 4 omega, same 5 omega, same 6 omega, same 7 omega) refl

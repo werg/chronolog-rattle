@@ -1,0 +1,22 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.answers.crate.given use input-given, put_words-given
+from Rattle.answers.specs use OnlyReads
+from Rattle.std.specs.System.Io use bytes_in
+from native.List use get_or, length, take
+from std.Path use ◌≡◌
+
+-- `room.old` is what the room holds now.
+abbrev pub input {𝓁} : input-given {𝓁, _}
+input = record {
+  loop-done = λ now. (now.done ≤ length now.room.old) × OnlyReads now.io.now × (bytes_in 0 now.io.now ≡ take now.done now.room.old);
+}
+
+-- Each byte before `i` is its number's.
+abbrev pub put_words {𝓁} : put_words-given {𝓁, _}
+put_words = record {
+  loop-i = λ now. (k : ℕ) → k < now.i → get_or now.bytes.old k 0 ≡ get_or now.words.now (k / 8) 0 / 2 ^ (8 * (k % 8)) % 256;
+  loop-i-measure = λ now. length now.bytes - now.i;
+}

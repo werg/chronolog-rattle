@@ -200,7 +200,7 @@ mod _ (m : Module) where
   body_fits : Context → FunctionType → Code → Bool
   body_fits c type body = ends_as type (code_type c body (begun type))
 
-  function_fits : Function → Bool
+  pub function_fits : Function → Bool
   function_fits f =
       body_fits
         (record {
@@ -210,6 +210,10 @@ mod _ (m : Module) where
         })
         (record { parameters = []; results = f.type.results })
         f.body
+
+  unfoldable pub functions_fit : List Function → Bool
+  functions_fit [] = true
+  functions_fit (f ∷ rest) = function_fits f && functions_fit rest
 
   abbrev all : {A : Type 0} → (A → Bool) → List A → Bool
   all _ [] = true
@@ -223,7 +227,10 @@ mod _ (m : Module) where
   segment_fits it =
       leb (it.start + length it.contents) (m.pages * page_size) && all (λ b. ltb b 256) it.contents
 
-  pub is_valid : Bool
-  is_valid =
-      all function_fits m.functions && all entry_exists m.table && all_fit m.globals
+  pub all_but_functions_fit : Bool
+  all_but_functions_fit =
+      all entry_exists m.table && all_fit m.globals
       && leb m.pages m.max_pages && leb m.max_pages 65536 && all segment_fits m.data_segments
+
+  unfoldable pub is_valid : Bool
+  is_valid = functions_fit m.functions && all_but_functions_fit
