@@ -179,7 +179,8 @@ fn main() {
     }
     let mut kept: BTreeMap<(u32, u32), Keeps> = BTreeMap::new();
     let mut work: Vec<((u32, u32), Keeps)> = Vec::new();
-    for (_, bytes) in &files_at(&of("for"), &HashSet::new(), false) {
+    // each path by itself: two submissions under one law have modules of the same names
+    for (_, bytes) in &of("for").chunks(1).flat_map(|it| files_at(it, &HashSet::new(), false)).collect::<Vec<_>>() {
         let m = module(bytes);
         for &(tag, a, _) in &m.file.refs {
             if tag < rtag::LOCAL_DEF && let Some(it) = by_name.get(m.file.strings[a as usize]) {

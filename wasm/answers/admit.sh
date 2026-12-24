@@ -7,6 +7,7 @@
 set -uo pipefail
 here=$(cd "$(dirname "$(realpath "$0")")" && pwd) law=$(realpath "$1") submission=$(realpath "$2") name=$(basename "$1")
 no() { echo "${1:+$1$'\n'}NOT ADMITTED: $(basename "$submission")"; exit 1; }
+[ -d "$submission" ] && [ -n "$(ls "$submission")" ] || no "there is nothing in $2"
 mkdir -p "$here/../out/admit"
 exec 9> "$here/../out/admit/$name.lock"; flock 9
 at=$here/../out/admit/$name; rm -rf "$at"; cp -r "$law" "$at"
