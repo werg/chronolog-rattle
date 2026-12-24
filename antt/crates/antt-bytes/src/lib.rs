@@ -9,6 +9,7 @@
 pub mod atoms;
 pub mod bytes;
 pub mod checksum;
+pub mod cut;
 pub mod hash;
 pub mod items;
 pub mod made;

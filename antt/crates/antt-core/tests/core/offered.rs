@@ -48,7 +48,7 @@ fn a_later_input_names_only_what_is_offered() {
     ends(&["--offer", all], opens, 1, &["does not offer (--offer): \"Bank.@{Note}\""]);
 }
 
-/// A name and a hash decide, not that the inputs were checked.
+/// The statement decides, and what its names stand for, not that the inputs were checked.
 #[test]
 fn what_is_proved_is_what_was_asked() {
     let dir = Scratch::new("proves");
@@ -57,34 +57,37 @@ fn what_is_proved_is_what_was_asked() {
     let theorem = |name: &str, stated: &str| {
         format!("\"S.{name}\" : \"Bank.Coin\" → {stated}\n\"S.{name}\" = λ c. c\n")
     };
-    let hash = |sub: &str, name: &str| {
-        let (status, said) = core(&["--kernel", "new", "--show", name, "--hashes", &bank, sub]);
-        let at = said.find("the statement of ").expect("its hash");
-        assert_eq!(status, 0, "{said}");
-        let (_, rest) = said[at..].split_once(": ").expect("a hash");
-        rest[..64].to_string()
-    };
-    let asked = hash(&of(&theorem("t", "\"Bank.Coin\"")), "S.t");
-    let proves = |name: &str, text: &str, status, words: &[&str]| {
+    let coin = "\"Bank.Coin\"";
+    let asks = |asked: &str, more: &[&str], text: &str, status, words: &[&str]| {
         let sub = of(text);
         for kernel in ["proved", "new", "both"] {
-            let args = ["--kernel", kernel, "--proves", &format!("{name}={asked}"), &bank, &sub];
+            let args = [&["--kernel", kernel, "--proves", asked][..], more, &[&*bank, &*sub]].concat();
             super::ends(&args, status, words);
         }
     };
+    let proves = |name: &str, text: &str, status, words: &[&str]| {
+        asks(&format!("\"{name}\" : {coin} → {coin}"), &[], text, status, words)
+    };
     let own = "\"S.mine\" : Type 0\n\"S.mine\" = \"Bank.Coin\"\n\n";
-    let coin = "\"Bank.Coin\"";
     proves("S.t", &theorem("t", coin), 0, &["passed"]);
-    // (the hash is of the statement as it is written, down to what it mentions, and not of its name or proof)
     proves("S.u", &theorem("u", coin), 0, &["passed"]);
     proves("S.t", &format!("{own}{}", theorem("t", coin)), 0, &["passed"]);
-    proves("S.t", &theorem("u", coin), 1, &["there is no definition \"S.t\" to prove what was asked"]);
-    proves("S.t", &format!("{own}{}", theorem("t", "\"S.mine\"")), 1, &["states something else than was asked"]);
-    proves("S.t", "\"S.t\" : Type 1\n\"S.t\" = Type 0\n", 1, &["states something else than was asked"]);
-    proves("S.t", "axiom \"S.t\" : \"Bank.Coin\" → \"Bank.Coin\"\n", 1, &["these have no proof", "\"S.t\""]);
-    proves("Bank.Coin", &theorem("t", coin), 1, &["there is no definition"]);
-    let short = ["--proves", "S.t=12", &bank];
-    super::ends(&short, 2, &["a hash of 64 digits"]);
+    // (the same in other words, as the kernel sees it)
+    proves("S.t", &format!("{own}{}", theorem("t", "\"S.mine\"")), 0, &["passed"]);
+    proves("S.t", &theorem("u", coin), 1, &["`S.t` is not in scope"]);
+    proves("S.t", "\"S.t\" : Type 1\n\"S.t\" = Type 0\n", 1, &["TypeMismatch"]);
+    let axiom = "axiom \"S.t\" : \"Bank.Coin\" → \"Bank.Coin\"\n";
+    proves("S.t", axiom, 1, &["these have no proof", "\"S.t\""]);
+    proves("Bank.Coin", &theorem("t", coin), 1, &["TypeMismatch"]);
+    // A submission could mean anything by a name of its own, so a statement may not have one, and an axiom that is allowed is the library's.
+    let named = &format!("{own}{}", theorem("t", "\"S.mine\""));
+    asks("\"S.t\" : \"Bank.Coin\" → \"S.mine\"", &[], named, 1, &["what the first input doesn't declare: \"S.mine\""]);
+    let asked = format!("\"S.t\" : {coin} → {coin}");
+    asks(&asked, &["--allow-axioms", "S.t"], axiom, 1, &["these have no proof", "\"S.t\""]);
+    // the question itself can't be answered beforehand
+    let before = format!("{}\n\"asked.0\" : Type 1\n\"asked.0\" = Type 0\n", theorem("t", coin));
+    proves("S.t", &before, 1, &["asked.0"]);
+    super::ends(&["--proves", "S.t", &bank], 2, &["takes 'NAME : TYPE'"]);
 }
 
 /// The two entries of a module: what a check may name is settled when the library is loaded, and it has to say what is to be proved.
@@ -102,11 +105,10 @@ fn a_check_over_a_loaded_library() {
     let (bank, good) = files(SUB);
     let mints = files(MINTS).1;
     let dir = Scratch::new("entries");
-    let at = [dir.put("bank.a", &bank), dir.put("good.a", &good)];
-    let (_, said) = core(&["--kernel", "new", "--show", "S.pay", "--hashes", &at[0], &at[1]]);
-    let at = said.find("the statement of ").expect("its hash");
-    let hash = &said[at..].split_once(": ").expect("a hash").1[..64];
-    let proves = format!("--proves S.pay={hash} s.a");
+    let asks = |name: &str, text: &str| format!("--proves @{} s.a", dir.put(name, text));
+    let proves = asks("asked", "\"S.pay\" : \"Bank.Coin\"");
+    let nobody = asks("nobody", "\"S.t\" : \"Bank.Coin\"");
+    let another = asks("another", "\"S.pay\" : \"Bank.Nat\"");
     let ends = |loaded: &str, asked: &str, sub: &[u8]| {
         assert_eq!(antt_core::image::load(words(loaded), &bank), 0);
         let status = antt_core::image::check(words(asked), sub);
@@ -122,8 +124,8 @@ fn a_check_over_a_loaded_library() {
         // nothing is offered
         ends("--kernel new bank.a", &proves, &good),
         ends(narrow, "s.a", &good),
-        ends(narrow, &proves.replace("S.pay", "S.t"), &good),
-        ends(narrow, &format!("--proves S.pay={} s.a", "0".repeat(64)), &good),
+        ends(narrow, &nobody, &good),
+        ends(narrow, &another, &good),
         // what a caller may not settle
         ends(narrow, &format!("--offer Bank. {proves}"), &mints),
         ends(narrow, &proves, &good[..good.len() / 2]),

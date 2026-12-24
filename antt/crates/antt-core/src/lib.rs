@@ -28,7 +28,6 @@ use antt_terms::syntax::{ArenaCapacity, DefId, SCRATCH};
 use antt_terms::trust::TrustedAdmission;
 use antt_terms::{Globals, StackBudget};
 use antt_text::door::{self, Maker, client::Client};
-use antt_text::digest::hash_term;
 use antt_text::names::{one_line, text_name};
 use antt_text::words::in_words;
 use antt_text::{FrontError, FrontErrorKind, Pool, Schedule, Session};
@@ -42,8 +41,8 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::sync::Arc;
 
-const USAGE: &str = "usage: antt-core [--kernel proved|new|both] [-j N] [--step-limit N] [--memory-limit SIZE] [--stack-size SIZE] [--arena-nodes N] [--process-memory SIZE] [--allow-native-ext EXT,…] [--allow-axioms NAME,…] [--offer NAME,…] [--proves NAME=HASH]… [--show NAME]… [--hashes] INPUT…; \
-    with --offer an INPUT after the first may name of earlier ones only these NAMEs, or for a NAME that ends in a dot what stands in that module or below; with --proves the inputs must have a definition NAME whose statement has this content hash; \
+const USAGE: &str = "usage: antt-core [--kernel proved|new|both] [-j N] [--step-limit N] [--memory-limit SIZE] [--stack-size SIZE] [--arena-nodes N] [--process-memory SIZE] [--allow-native-ext EXT,…] [--allow-axioms NAME,…] [--offer NAME,…] [--proves 'NAME : TYPE' or @FILE with that]… [--show NAME]… [--hashes] [--write FILE] INPUT…; \
+    with --offer an INPUT after the first may name of earlier ones only these NAMEs, or for a NAME that ends in a dot what stands in that module or below; with --proves the inputs must have a proof NAME of TYPE, a core term that may name only what the first INPUT declares; \
     an INPUT is a file X.core.antt, a folder of .oantt files or an archive X.a; exit status 0 checked, 1 refused, 2 called wrongly or a file could not be read, 3 a limit was met";
 
 /// The exit status ([`USAGE`]) and the message.
@@ -97,17 +96,25 @@ struct Asked {
     natives: Option<String>,
     allowed: String,
     offered: Option<Vec<String>>,
-    proves: Vec<(String, String)>,
+    /// what is to be proved, each as `NAME : TYPE`
+    proves: Vec<String>,
     shown: Vec<String>,
     hashes: bool,
+    /// where the items of the last text go, as the body of a checked file has them
+    write: Option<String>,
     files: Vec<String>,
     busy: Arc<Busy>,
 }
 
 impl Asked {
-    /// The definitions that are shown, or have to state what was asked.
-    fn looked_at(&self) -> impl Iterator<Item = &String> {
-        self.shown.iter().chain(self.proves.iter().map(|it| &it.0))
+    /// What was asked as a core text, which comes after all inputs: that each proof is one of its type. A name says nothing of what it stands for, and
+    /// neither does a hash of a statement's names. So the kernel compares the types, and [`only_the_librarys`] looks at the names.
+    fn questions(&self) -> String {
+        let question = |(k, it): (usize, &String)| {
+            let (proof, ty) = it.split_once(" : ").expect("looked at when it was read");
+            format!("\"asked.{k}\" : {ty}\n\"asked.{k}\" = {proof}\n")
+        };
+        self.proves.iter().enumerate().map(question).collect()
     }
 }
 
@@ -159,14 +166,17 @@ fn asked_in(
             "--allow-native-ext" => it.natives = Some(value()?),
             "--allow-axioms" => it.allowed = value()?,
             "--offer" => it.offered = Some(value()?.split(',').map(str::to_string).collect()),
-            "--proves" => match value()?.rsplit_once('=') {
-                Some((name, hash)) if hash.len() == 64 => {
-                    it.proves.push((name.to_string(), hash.to_string()));
+            "--proves" => {
+                let given = value()?;
+                let asked = given.strip_prefix('@').map_or(Ok(given.clone()), text_of)?;
+                if !asked.contains(" : ") {
+                    return Err((2, format!("{a} takes 'NAME : TYPE', or @FILE for what stands in it")));
                 }
-                _ => return Err((2, format!("{a} takes NAME=HASH, a hash of 64 digits"))),
-            },
+                it.proves.push(asked);
+            }
             "--show" => it.shown.push(value()?),
             "--hashes" => it.hashes = true,
+            "--write" => it.write = Some(value()?),
             "--help" => return Err((2, USAGE.into())),
             _ if a.starts_with('-') => return Err((2, format!("{a} is no option; {USAGE}"))),
             _ => it.files.push(a),
@@ -310,10 +320,28 @@ fn only_offered(asked: &Asked, all: &All, k: usize) -> Result<(), Failed> {
     let Some(offered) = asked.offered.as_ref().filter(|_| k > 0) else {
         return Ok(());
     };
-    let names = all.not_offered(k, offered);
+    let mut names = all.names_of_others(k);
+    names.retain(|(_, name)| {
+        let is = |it: &String| name == it || it.ends_with('.') && name.starts_with(&**it);
+        !offered.iter().any(is)
+    });
+    let names = BTreeSet::from_iter(names.into_iter().map(|it| it.1));
     (names.is_empty()).then_some(()).ok_or_else(|| {
         let names = listed(names);
         (1, format!("an input names what an earlier one does not offer (--offer): {names}"))
+    })
+}
+
+/// Whether the questions, input `k`, name but for the proofs only what the first input declares. A submission could mean something else by any other name.
+fn only_the_librarys(asked: &Asked, all: &All, k: usize) -> Result<(), Failed> {
+    let proofs = asked.proves.iter().filter_map(|it| it.split_once(" : "));
+    let proofs = Vec::from_iter(proofs.flat_map(|it| it.0.split(['"', ' ', '(', ')'])));
+    let names = all.names_of_others(k).into_iter();
+    let names = names.filter(|(input, name)| *input > 0 && !proofs.contains(name));
+    let names = BTreeSet::from_iter(names.map(|it| it.1));
+    (names.is_empty()).then_some(()).ok_or_else(|| {
+        let names = listed(names);
+        (1, format!("--proves names what the first input doesn't declare: {names}"))
     })
 }
 
@@ -342,6 +370,8 @@ fn in_order(asked: &Asked, (g, pool, far, proved): Begun) -> Result<(), Failed> 
         }
         what_came(&g, before).map_err(|why| (1, format!("{file:?}: {why}")))?;
     }
+    (Session::on_globals(&mut g).load_on(&asked.questions(), &pool, Schedule::Fifo))
+        .map_err(|e| refused("--proves", e))?;
     Ok(())
 }
 
@@ -374,6 +404,10 @@ fn check(
     let silent = AssertUnwindSafe(|| {
         let mut text = |g: &mut Globals, (all, here): (&mut _, &mut _), k, it: &str| {
             let (items, count) = All::encoded(all, g, here, it)?;
+            // (it was read, and isn't checked yet)
+            if let Some(to) = asked.write.as_ref().filter(|_| (1..inputs.len()).contains(&k)) {
+                std::fs::write(to, &items).ok()?;
+            }
             let items = texts.next()?.get_or_init(|| items);
             all.add(1, k, &[(String::new(), items, count, Vec::new())])
         };
@@ -393,9 +427,14 @@ fn check(
             added.ok_or_else(Fell::unread)?;
             only_offered(asked, &all, k).map_err(Fell::Said)?;
         }
+        if !asked.proves.is_empty() {
+            let k = inputs.len();
+            (text(&mut g, (&mut all, &mut here), k, &asked.questions())).ok_or_else(Fell::unread)?;
+            only_the_librarys(asked, &all, k).map_err(Fell::Said)?;
+        }
         g.end_group(false);
         let (met, last) = all.check(&how)?;
-        let shown = Vec::from_iter(asked.looked_at().filter_map(|it| all.definition(&g, it)));
+        let shown = Vec::from_iter(asked.shown.iter().filter_map(|it| all.definition(&g, it)));
         let axioms = all.axioms(&shown);
         if tells && *left + met.len() == 0 {
             (all.for_print(&mut g, &mut here, &axioms, &shown)).ok_or_else(Fell::unread)?;
@@ -509,25 +548,16 @@ fn tell(
     let census = census(&proved, held.declared().chain(shown));
     let missing = missing.told();
     (missing.iter()).try_for_each(|it| say(format!("missing: {it}")))?;
-    let is_allowed =
-        |name: &&str| !name.is_empty() && asked.allowed.split(',').any(|it| it == *name);
+    // (whoever asks a question allows what the first input has: a later one could mean anything by such a name)
+    let first_alone = !asked.proves.is_empty();
+    let is_allowed = |&(input, name): &(usize, &str)| {
+        !(name.is_empty() || first_alone && input > 0) && asked.allowed.split(',').any(|it| it == name)
+    };
     let there = (census.without_a_body.iter()).map(|&d| ItemRef::Def(DefId(d)));
     let names = axioms.iter().copied().chain(there);
-    let names = BTreeSet::from_iter(names.map(|it| held.name(it)));
-    let not_allowed = Vec::from_iter(names.into_iter().filter(|it| !is_allowed(it)));
+    let names = BTreeSet::from_iter(names.map(|it| (held.input_of(it), held.name(it))));
+    let not_allowed = Vec::from_iter(names.into_iter().filter(|it| !is_allowed(it)).map(|it| it.1));
     let mut why = Vec::new();
-    for (name, hash) in &asked.proves {
-        let Some(it) = held.definition(g, name) else {
-            why.push(format!("there is no definition {} to prove what was asked", text_name(name)));
-            continue;
-        };
-        let ItemRef::Def(d) = here(&it) else { unreachable!("a definition") };
-        let is = hash_term(g.terms(), g, shown::stated(g, d)).to_hex();
-        if is != *hash {
-            let name = text_name(name);
-            why.push(format!("{name} states something else than was asked: {is}, not {hash}"));
-        }
-    }
     if !absent.is_empty() {
         why.push(format!(
             "the inputs have no definition named {} (--show takes no data type or record)",

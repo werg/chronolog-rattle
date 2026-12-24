@@ -84,6 +84,8 @@ pub struct All<'a> {
     /// Lists of waiting items, as numbers plus one. For each item: the head of the list that waits for it, and its own link in the list that it is in.
     waiting: Vec<[AtomicU32; 2]>,
     native: Vec<AtomicBool>,
+    /// statements whose proofs were checked elsewhere, as whoever keeps this library answers for
+    vouched: HashSet<u32>,
 }
 
 /// The items that the session holds, by number, and for some modules the targets with the session's ids.
@@ -184,6 +186,11 @@ impl<'a> All<'a> {
         number(it).1.checked_sub(BUILT_IN)
     }
 
+    /// The input that declares it, and the first for what the kernel has itself.
+    pub fn input_of(&self, it: ItemRef) -> usize {
+        self.who(it).map_or(0, |it| self.item(it).0.input)
+    }
+
     /// The items that it names, but for the kernel's own.
     fn named(&self, who: u32) -> impl Iterator<Item = u32> {
         let (m, it) = self.item(who);
@@ -207,14 +214,10 @@ impl<'a> All<'a> {
         (self.declare(name).next()).filter(|it| !matches!(it.1, Declared::Con(..)))
     }
 
-    /// What the modules of input `input` name of earlier inputs, though it isn't `offered`: a name, or a module with a dot behind it for all it
-    /// declares. To the kernel an item may name any other: a constructor that its module keeps for itself, or the symbol that opens a
-    /// seal. So a type that nobody else may make values of rests on this. A record's value names no record, so no record is such a type.
-    pub fn not_offered(&self, input: usize, offered: &[String]) -> BTreeSet<&'a str> {
-        let is_offered = |name: &str| {
-            let is = |it: &String| name == it || it.ends_with('.') && name.starts_with(&**it);
-            offered.iter().any(is)
-        };
+    /// What the modules of input `input` name of earlier inputs, each with its input. To the kernel an item may name any other: a constructor that its
+    /// module keeps for itself, or the symbol that opens a seal. So a type that nobody else may make values of rests on a look at these. A record's
+    /// value names no record, so no record is such a type.
+    pub fn names_of_others(&self, input: usize) -> BTreeSet<(usize, &'a str)> {
         let mut all = BTreeSet::new();
         for m in self.modules.iter().filter(|it| it.input == input) {
             for (&(tag, a, b), &who) in m.file.refs.iter().zip(&m.whom) {
@@ -222,9 +225,10 @@ impl<'a> All<'a> {
                 if tag >= rtag::LOCAL_DEF || is_built_in || self.item(who).0.input == input {
                     continue;
                 }
+                let of = self.item(who).0.input;
                 let constructor = (tag == rtag::EXT_CON).then_some(b);
                 let names = [a].into_iter().chain(constructor);
-                all.extend((names.map(|it| m.file.strings[it as usize])).filter(|it| !is_offered(it)));
+                all.extend(names.map(|it| (of, m.file.strings[it as usize])));
             }
         }
         all
@@ -871,7 +875,13 @@ impl<'a> All<'a> {
     }
 
     pub fn has_no_proof(&self, it: ItemRef) -> bool {
-        (self.who(it)).is_some_and(|it| self.item(it).1.kind == itag::ASSUMED)
+        (self.who(it)).is_some_and(|it| self.item(it).1.kind == itag::ASSUMED && !self.vouched.contains(&it))
+    }
+
+    /// From here on these statements count as proved. (For a library that was checked whole and then cut, by `antt-cut`.)
+    pub fn vouch(&mut self, names: &str) {
+        let all = names.split(',').filter_map(|it| self.find(it));
+        self.vouched = all.map(|it| it.0).collect();
     }
 
     pub fn took_a_native_answer(&self, it: ItemRef) -> bool {

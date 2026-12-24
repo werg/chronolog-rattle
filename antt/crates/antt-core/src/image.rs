@@ -9,7 +9,7 @@
 //! no words here: the command `antt-core`, given both archives, finds them.
 
 use crate::direct::{self, All, Fell, Here};
-use crate::{Asked, Begun, Failed, asked_in, before, begin, built_in, files, one_line, only_offered, say, tell};
+use crate::{Asked, Begun, Failed, asked_in, before, begin, built_in, files, one_line, only_offered, only_the_librarys, say, tell};
 use antt_terms::store::{ResourceLimitExceeded, catch_resource_limit};
 use antt_terms::{Globals, StackBudget};
 use antt_text::door;
@@ -100,6 +100,7 @@ fn begin_with(asked: Asked, bytes: &[u8]) -> Result<Loaded, Failed> {
     (all.inputs_begin(&mut it.g, here)).ok_or((1, "refused".into()))?;
     let name = it.asked.files[0].clone();
     take(&mut it, &name, 0, bytes)?;
+    it.all.vouch(&std::mem::take(&mut it.asked.allowed));
     Ok(it)
 }
 
@@ -111,7 +112,7 @@ fn of_a_check(it: Asked) -> Result<Asked, Failed> {
         return Err((2, why.into()));
     }
     if it.proves.is_empty() {
-        let why = "a check has to say what is to be proved: --proves NAME=HASH";
+        let why = "a check has to say what is to be proved: --proves 'NAME : TYPE'";
         return Err((2, why.into()));
     }
     Ok(it)
@@ -122,7 +123,12 @@ fn finish(mut it: Loaded, asked: Asked, bytes: &[u8]) -> Result<(), Failed> {
     it.asked = Asked { offered, ..asked };
     let name = it.asked.files[0].clone();
     take(&mut it, &name, 1, bytes)?;
-    let shown = Vec::from_iter(it.asked.looked_at().filter_map(|name| it.all.definition(&it.g, name)));
+    let questions = it.all.encoded(&mut it.g, &mut it.here, &it.asked.questions());
+    let (items, count) = questions.ok_or((1, "refused".into()))?;
+    (it.all.add(1, 2, &[(String::new(), &*items.leak(), count, Vec::new())])).ok_or((1, "refused".into()))?;
+    only_the_librarys(&it.asked, &it.all, 2)?;
+    check_new(&mut it)?;
+    let shown = Vec::from_iter(it.asked.shown.iter().filter_map(|name| it.all.definition(&it.g, name)));
     let axioms = it.all.axioms(&shown);
     (it.all.for_print(&mut it.g, &mut it.here, &axioms, &shown)).ok_or((1, "refused".into()))?;
     let found = (it.missing, [axioms, shown], BTreeSet::new());
@@ -149,7 +155,8 @@ fn ended(work: impl FnOnce() -> Result<(), Failed>) -> u8 {
 
 /// Checks the library, and keeps it. What is missing or has no proof is told by the check.
 ///
-/// The options are the command's words, with the library's name last. Without `--offer` a check may name nothing of the library.
+/// The options are the command's words, with the library's name last. What `--allow-axioms` names here is the library's to answer for: theorems whose
+/// proofs were checked before and left out. A check doesn't tell of them. Without `--offer` a check may name nothing of the library.
 pub fn load(options: impl Iterator<Item = std::ffi::OsString>, bytes: &[u8]) -> u8 {
     std::panic::set_hook(Box::new(|_| ()));
     LOADED.take();

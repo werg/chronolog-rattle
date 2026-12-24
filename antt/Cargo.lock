@@ -62,6 +62,7 @@ dependencies = [
 name = "antt-core"
 version = "0.0.0"
 dependencies = [
+ "antt-bytes",
  "antt-elab",
  "antt-judge",
  "antt-meter",
@@ -123,7 +124,7 @@ name = "antt-image"
 version = "0.0.0"
 dependencies = [
  "antt-core",
- "chronolog-self-image",
+ "self-image",
 ]
 
 [[package]]
@@ -283,10 +284,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "chronolog-self-image"
-version = "0.0.0"
-
-[[package]]
 name = "find-msvc-tools"
 version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -373,6 +370,10 @@ checksum = "1fbf4db142a473a8d80c26bbf18454ed458bf8d26c8219c331daecfdbd079001"
 dependencies = [
  "proc-macro2",
 ]
+
+[[package]]
+name = "self-image"
+version = "0.0.0"
 
 [[package]]
 name = "serde"

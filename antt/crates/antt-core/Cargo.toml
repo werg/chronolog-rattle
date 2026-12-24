@@ -8,6 +8,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+antt-bytes = { path = "../antt-bytes" }
 antt-judge = { path = "../../kernels/judge" }
 antt-meter = { path = "../antt-meter" }
 antt-native = { path = "../antt-native" }

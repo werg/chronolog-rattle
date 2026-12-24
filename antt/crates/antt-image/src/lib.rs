@@ -67,7 +67,7 @@ pub extern "C-unwind" fn _start() {
     if status != 0 {
         std::process::exit(status.into())
     }
-    if let Err(why) = chronolog_self_image::write("inputs/module", "out/output") {
+    if let Err(why) = self_image::write("inputs/module", "out/output") {
         ended("the image", why)
     }
 }

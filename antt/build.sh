@@ -1,5 +1,5 @@
 #!/bin/bash
-# antt.sh: builds AnTT, if it isn't yet, and prints where it is. It runs on x86-64 and on ARM.
+# build.sh: builds AnTT, if it isn't yet, and prints where it is. It runs on x86-64 and on ARM.
 set -euo pipefail
 here=$(cd "$(dirname "$(realpath "$0")")/.." && pwd)
 antt=$here/rattle/build/cargo/release/antt

@@ -2,7 +2,7 @@
 # module.sh OUT.wasm: builds the checker as a module (antt/crates/antt-image). Small matters more than fast here, since a device compiles all
 # of it: optimizing for size halves the code, and a check takes as long as before.
 set -euo pipefail
-here=$(cd "$(dirname "$(realpath "$0")")/.." && pwd) out=$(realpath "$1")
+here=$(cd "$(dirname "$(realpath "$0")")/../.." && pwd) out=$(realpath "$1")
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$here/rattle/build/module}
 export CARGO_PROFILE_RELEASE_OPT_LEVEL=s CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 CARGO_PROFILE_RELEASE_STRIP=true
 # The stack has to be at least `antt_terms::STACK_BYTES` and 1 MiB. Paths leave the module, so that it is the same wherever it is built.

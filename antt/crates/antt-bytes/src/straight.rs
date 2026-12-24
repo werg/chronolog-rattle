@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 
 /// What a walk over an item meets. Names, levels, references and nodes come by their numbers in the file.
-enum Met<'a> {
+pub(crate) enum Met<'a> {
     Tag(u8),
     Number(u128),
     /// how far back it stands
@@ -26,15 +26,15 @@ enum Met<'a> {
     Universe(u32),
     Declares(u32, Declared),
 }
-use Met::*;
+pub(crate) use Met::*;
 
-trait Meets {
+pub(crate) trait Meets {
     fn met(&mut self, it: Met) -> Option<()>;
 }
 
 /// Reads a count, tells it to `m`, and calls `one` so many times.
 #[inline(always)]
-fn list<M: Meets>(
+pub(crate) fn list<M: Meets>(
     b: &mut Bytes,
     m: &mut M,
     mut one: impl FnMut(&mut Bytes, &mut M) -> Option<()>,
@@ -45,7 +45,7 @@ fn list<M: Meets>(
 }
 
 #[inline(always)]
-fn node<M: Meets>(b: &mut Bytes, m: &mut M) -> Option<()> {
+pub(crate) fn node<M: Meets>(b: &mut Bytes, m: &mut M) -> Option<()> {
     let tag = b.byte()? & !OWN;
     m.met(Tag(tag))?;
     let child = |b: &mut Bytes, m: &mut M| m.met(Child(b.small()?));
@@ -78,7 +78,7 @@ fn node<M: Meets>(b: &mut Bytes, m: &mut M) -> Option<()> {
 }
 
 /// What follows the nodes of a data or record declaration.
-fn signature<M: Meets>(b: &mut Bytes, m: &mut M, kind: u8) -> Option<()> {
+pub(crate) fn signature<M: Meets>(b: &mut Bytes, m: &mut M, kind: u8) -> Option<()> {
     let term = |b: &mut Bytes, m: &mut M| m.met(Term(b.small()?));
     let text = |b: &mut Bytes, m: &mut M| m.met(Text(b.small()?));
     let tele = |b: &mut Bytes, m: &mut M| list(b, m, |b, m| text(b, m).and(term(b, m)));
@@ -132,19 +132,19 @@ pub struct Item {
     /// its first node is a symbol, as in a type `[Υ s] → A`
     pub supposes: bool,
     /// where its level names begin, and its nodes, at their count
-    levels: usize,
-    nodes: usize,
+    pub(crate) levels: usize,
+    pub(crate) nodes: usize,
     /// of a definition: the nodes of its type and of its body or bound
-    roots: [u32; 2],
+    pub(crate) roots: [u32; 2],
     /// in [`File::named`] and [`File::names`]
     pub named: Range<usize>,
     pub names: Range<usize>,
 }
 
 pub struct File<'a> {
-    bytes: &'a [u8],
+    pub(crate) bytes: &'a [u8],
     pub strings: Vec<&'a str>,
-    levels: Vec<&'a [u8]>,
+    pub(crate) levels: Vec<&'a [u8]>,
     /// tag and operands
     pub refs: Vec<(u8, u32, u32)>,
     pub items: Vec<Item>,
@@ -190,8 +190,8 @@ pub struct Told<'a> {
     near: [Vec<u32>; 2],
     file: usize,
     /// of the item in hand: where each node begins, where its children begin among all, and these
-    begins: Vec<(usize, usize)>,
-    children: Vec<u32>,
+    pub(crate) begins: Vec<(usize, usize)>,
+    pub(crate) children: Vec<u32>,
     /// the nodes that are sent, and each node's place among them plus one
     order: Vec<u32>,
     places: Vec<u32>,
@@ -200,7 +200,7 @@ pub struct Told<'a> {
 }
 
 /// The children of the node of this number, or the nodes that a signature names.
-struct Below<'t>(&'t mut Vec<u32>, u32);
+pub(crate) struct Below<'t>(pub &'t mut Vec<u32>, pub u32);
 
 impl Meets for Below<'_> {
     #[inline(always)]
@@ -386,7 +386,7 @@ impl<'a> File<'a> {
     }
 
     /// Finds where the nodes begin, and their children.
-    fn lay_out(&self, it: &Item, told: &mut Told) -> Option<()> {
+    pub(crate) fn lay_out(&self, it: &Item, told: &mut Told) -> Option<()> {
         let b = &mut Bytes(&self.bytes[it.nodes..]);
         told.begins.clear();
         told.children.clear();

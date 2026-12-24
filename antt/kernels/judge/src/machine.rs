@@ -31,6 +31,8 @@ const FIRST: u32 = 10;
 const NEAR: u32 = 14;
 const FAR: u32 = 20;
 const MAX_ROWS: usize = 1 << 26;
+/// WebAssembly's memory never shrinks, and while a wider room is made, the one before still stands. So there a task has one room from the start.
+pub(crate) const ONE_ROOM: bool = cfg!(target_family = "wasm");
 /// A row of a table is the upper part of an object's hash over its offset.
 const HASH: u64 = !0 << PLACE;
 /// The row beside a part has less of the hash, whether the part is kept, and the bit `listed` of each object over
@@ -60,6 +62,14 @@ struct Table<'h> {
 }
 
 impl Table<'_> {
+    /// How many bits are of use. Where no wider room can be had, a table that has no space to grow only forgets sooner.
+    fn widest(&self) -> u32 {
+        match ONE_ROOM {
+            true => FAR.min(self.rows.all().len().ilog2()),
+            false => FAR,
+        }
+    }
+
     fn clear(&mut self, bits: u32) {
         match 1 << bits {
             rows if rows > MAX_ROWS => limit(Limit::Rows),
@@ -198,15 +208,19 @@ pub struct Memory {
 }
 
 impl Memory {
-    /// For a heap of so many words, a power of two from 2¹⁹ to 2³⁶. It reserves 14 bytes a word and 6 MiB at most.
+    /// For a heap of so many words, a power of two from 2¹⁹ to 2³⁶. It reserves 14 bytes a word and 6 MiB at most; with [`ONE_ROOM`] 11, and 3 MiB.
     pub fn new(words: usize) -> Option<Memory> {
         assert!((1 << 19..=1 << PLACE).contains(&(words as u64)));
-        let rows = || Cells::new(MAX_ROWS.min(words / 8));
+        // (the smaller tables forget sooner, which costs time and no answer)
+        let others = if ONE_ROOM { words / 2 } else { words };
+        let rows = |others: usize| Cells::new(MAX_ROWS.min(others / 8));
+        // (the first never has more than 2^`NEAR` rows)
+        let first = if ONE_ROOM { 16 << NEAR } else { others };
         Some(Memory {
             heap: Cells::new(words)?,
-            stack: Cells::new((words / 4).clamp(1 << 18, STACK))?,
+            stack: Cells::new((others / 4).clamp(1 << 18, STACK))?,
             code: Cells::new((words / 16).clamp(1 << 17, STACK / 4))?,
-            rows: [rows()?, rows()?, rows()?],
+            rows: [rows(first)?, rows(others)?, rows(others)?],
         })
     }
 }
@@ -856,8 +870,8 @@ impl<'h> Machine<'h> {
             self.met += 1;
             self.hot.put(row, h, known);
             match self.hot.full() {
-                true if self.hot.bits < FAR => self.hot.grow(),
-                true => self.hot.clear(FAR),
+                true if self.hot.bits < self.hot.widest() => self.hot.grow(),
+                true => self.hot.clear(self.hot.bits),
                 false => {}
             }
             Ok(known)
@@ -895,7 +909,7 @@ impl<'h> Machine<'h> {
             self.far.clear(NEAR + 2);
         } else if others >> (self.far.bits - 1) != 0 {
             let of_use = std::mem::take(&mut self.met) > others / 256;
-            if of_use && self.far.bits < FAR {
+            if of_use && self.far.bits < self.far.widest() {
                 self.far.grow();
             } else {
                 self.held = self.kept.len();

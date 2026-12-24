@@ -6,7 +6,7 @@
 use crate::globals::{Body, DataId, Decl, Def, DefId, Globals, ItemId};
 use crate::limit::{Limit, No, Res, stack_address, want};
 use crate::load::{Buffers, CUT, K, Loader, Reader, T, Told, extension, skim};
-use crate::machine::Machine;
+use crate::machine::{Machine, ONE_ROOM};
 use crate::raw::{Tied, address_space, is_short};
 use crate::reads::{MARKS, Read};
 use crate::term::{Node, Pen, Tm};
@@ -196,6 +196,8 @@ fn put(out: &mut Vec<u8>, mut n: u64) {
 /// The words of the largest heap: under a limit, with all that belongs to it, about an eighth of the address space.
 fn most_room() -> usize {
     match is_short() {
+        // (with all that belongs to it a third)
+        _ if ONE_ROOM => 1 << (address_space() / 32).clamp(LEAST, ROOMY).ilog2(),
         true => 1 << (address_space() / 16 / 13 * 3).clamp(LEAST, ROOMY).ilog2(),
         false => MOST,
     }
@@ -208,6 +210,7 @@ fn first_room(most: usize, bytes: u64) -> usize {
         ROOMY.. => ((bytes / 8).min(most as u64 - 128) as usize + 128)
             .next_power_of_two()
             .max(LEAST),
+        most if ONE_ROOM => most,
         most => (most / 64).clamp(LEAST, 1 << 23),
     }
 }

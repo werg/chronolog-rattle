@@ -11,4 +11,4 @@ crate-type = ["cdylib"]
 
 [target.'cfg(target_family = "wasm")'.dependencies]
 antt-core = { path = "../antt-core" }
-chronolog-self-image = { path = "../../../chronolog/self-image" }
+self-image = { path = "../self-image" }

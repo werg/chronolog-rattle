@@ -170,7 +170,6 @@ fn type_of_literals(g: &Globals, ext: ExtIx) -> Option<ItemRef> {
     }
 }
 
-/// The statement of `shown`, all that it mentions, directly or not, and what `shown` with its body rests on.
 /// What a definition states: its type, and of a sealed `A [ψ ↦ u]` the type of a reference, `A`.
 pub fn stated(g: &Globals, d: DefId) -> TmId {
     let def = g.def(d).expect("looked up");
@@ -180,7 +179,7 @@ pub fn stated(g: &Globals, d: DefId) -> TmId {
     }
 }
 
-/// `here`: its id in `g`. `there`: the ids of the definitions below it that have no body in the proved kernel's own tables. `cut`: as for [`or_hashes`].
+/// The statement of `shown`, all that it mentions, directly or not, and what `shown` with its body rests on. `here`: its id in `g`. `there`: the ids of the definitions below it that have no body in the proved kernel's own tables. `cut`: as for [`or_hashes`].
 pub fn show(
     (g, held): (&Globals, &All),
     [shown, here]: [ItemRef; 2],

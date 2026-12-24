@@ -175,7 +175,7 @@ impl Chunk {
 }
 
 /// The longest run.
-pub const LONGEST: usize = 1 << 23;
+pub const LONGEST: usize = 1 << if usize::BITS == 64 { 23 } else { 18 };
 const CHUNK: usize = 1 << 16;
 const FEW: usize = 1 << 19;
 
@@ -223,7 +223,8 @@ impl Words {
             // (at 32 bits none of them can grow, so the first that fits is as large as it was asked for)
             .or_else(|| (2 * u32::from(short && roomy(0).is_some())..most.ilog2()).find_map(fits))
             .unwrap_or_else(|| limit(Limit::Memory));
-        let low = (len / 4).min(1 << 23);
+        // (at 32 bits what lies there is taken from a small memory, for good)
+        let low = (len / if usize::BITS == 64 { 4 } else { 32 }).min(1 << 23);
         Words {
             base: base.cast(),
             mask: AtomicUsize::new(len - 1),

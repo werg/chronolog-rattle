@@ -1,9 +1,10 @@
-// node check-over.mjs IMAGE.wasm SUBMISSION.a [--show NAME] [--hashes] [--allow-axioms NAME,...]: a check over the library in the image.
+// node check-over.mjs IMAGE.wasm SUBMISSION.a --proves 'NAME : TYPE'|@FILE [--show NAME] [--hashes] [--allow-axioms NAME,...]: a check over the library in the image.
 // Of a metered image it says how much fuel the check used; FUEL=N gives it so much and no more. Status 4: not judged.
 import {readFileSync} from 'node:fs'
 import {basename} from 'node:path'
 import {enter, judge, wasi} from './image.mjs'
-const [image, submission, ...options] = process.argv.slice(2)
+const [image, submission, ...words] = process.argv.slice(2)
+const options = words.map((it, k) => words[k - 1] === '--proves' && it[0] === '@' ? readFileSync(it.slice(1), 'utf8') : it)
 const began = performance.now(), module = new WebAssembly.Module(readFileSync(image)), compiled = performance.now()
 const host = wasi(['antt-core', ...options, basename(submission)], (fd, b) => (fd === 2 ? process.stderr : process.stdout).write(b))
 let ready = compiled, fuel, given
