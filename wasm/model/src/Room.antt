@@ -1,0 +1,126 @@
+-- That a module never runs out of memory or stack, as far as its code shows: `HasRoom`. Whoever wants to know what a program may not do reads this.
+--
+-- It never asks the host for more memory, so it has no heap. Nor does it call through the table, or itself, directly or through others: each call takes
+-- a frame off the stack, and so what the calls take together is known before it runs. A function begins with a test of whether its frame
+-- fits, and calls the host's `overflow` if not. Nowhere else may that be called.
+--
+-- `heights` says how much stack each function takes with all that it calls. Anybody may write them down, since here they are only checked: a caller's is
+-- more than that of everything it calls. That a caller hands on the right frame is the compiler's affair, and isn't looked at here.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌
+from Wasm.Syntax use
+    Code, Function, Instr, Module, block, call, call_indirect, compare, const, done, i64, i64_of, if, local_get, loop, lt, memory_grow,
+    unreachable, unsigned, ◌⨾◌
+from native.Bool use eqb, leb, ltb
+from native.List use drop, get_elem?, get_or, length, take, take-append-drop
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, ap₂, refl, subst, ◌≡◌
+
+-- 64 MiB: what a host has, on every device.
+abbrev pub most_pages : ℕ
+most_pages = 1024
+
+-- The stack grows down to here. A device's engine has a stack of its own besides, so each call counts for this much more, and for its locals:
+-- in 1 MiB there are never more than 1,024 calls within each other.
+abbrev pub stack_end : ℕ
+stack_end = 65536
+
+abbrev pub per_call : ℕ
+per_call = 1024
+
+-- The host's function that hands out the input and takes the answer. The others end the program or give it memory.
+abbrev pub asks_host : ℕ
+asks_host = 2
+
+mod _ (may_call : ℕ → Bool) where
+  unfoldable mutual
+    pub instr_calls : Instr → Bool
+    instr_calls (call x) = may_call x
+    instr_calls (call_indirect _) = false
+    instr_calls memory_grow = false
+    instr_calls (block _ body) = code_calls body
+    instr_calls (loop _ body) = code_calls body
+    instr_calls (if _ on_true on_false) = code_calls on_true && code_calls on_false
+    instr_calls _ = true
+
+    -- Whether it calls only what it may.
+    pub code_calls : Code → Bool
+    code_calls done = true
+    code_calls (first ⨾ rest) = instr_calls first && code_calls rest
+
+-- The frame that the test at the beginning asks for, and the code behind the test.
+abbrev tested : Code → ℕ × Code
+tested (local_get zero ⨾ const (i64_of lowest) ⨾ compare i64 (lt unsigned) ⨾ if _ (call zero ⨾ unreachable ⨾ done) done ⨾ rest) =
+    (lowest - stack_end, rest)
+tested code = (0, code)
+
+-- The functions before `imports` are the host's.
+mod _ (heights : List ℕ) (imports : ℕ) where
+  unfoldable pub function_has_room : (height : ℕ) → Function → Bool
+  function_has_room height f =
+      let (frame, rest) = tested f.body in
+      let own = per_call + frame + 8 * length f.locals in
+      leb own height
+      && code_calls (λ x. cond (ltb x imports) (eqb x asks_host) (leb (own + get_or heights (x - imports) height) height)) rest
+
+  -- These functions, whose heights stand from `start` on.
+  unfoldable pub functions_have_room : (start : ℕ) → List Function → Bool
+  functions_have_room _ [] = true
+  functions_have_room start (f ∷ rest) = function_has_room (get_or heights start 0) f && functions_have_room (suc start) rest
+
+-- The frame that the last function, where a run begins, hands to the program's own first one.
+abbrev first_frame : Option Function → ℕ
+first_frame (some f) = elim f.body [
+  | const _ ⨾ const (i64_of frame) ⨾ _ ↦ frame
+  | _ ↦ 0
+]
+first_frame none = 0
+
+-- The stack is as high as the first function, and the host has the memory that the module starts with.
+unfoldable pub starts_with_room : (heights : List ℕ) → Module → Bool
+starts_with_room heights m =
+    let last = length m.functions - 1 in
+    leb (stack_end + get_or heights last 0) (first_frame (get_elem? m.functions last)) && leb m.pages most_pages
+
+pub record HasRoom (m : Module) : Type 0 where
+  pub heights : List ℕ
+  pub functions : functions_have_room heights (length m.imports) 0 m.functions ≡ true
+  pub starts : starts_with_room heights m ≡ true
+
+-- ---- Some functions at a time, for a checker with little memory
+
+mod _ (heights : List ℕ) (imports : ℕ) where
+  -- `counts` says how many functions are looked at together.
+  abbrev pub InGroups : (start : ℕ) → List Function → (counts : List ℕ) → Type 0
+  InGroups _ fs [] = fs ≡ []
+  InGroups start fs (count ∷ rest) =
+      (functions_have_room heights imports start (take count fs) ≡ true)
+        × InGroups (start + length (take count fs)) (drop count fs) rest
+
+  both : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+  both true _ is = (refl, is)
+  both false _ is = absurd (cc only is)
+
+  appended : (start : ℕ) (fs gs : List Function)
+      → functions_have_room heights imports start fs ≡ true
+      → functions_have_room heights imports (start + length fs) gs ≡ true
+      → functions_have_room heights imports start (fs ++ gs) ≡ true
+  unfolding functions_have_room
+  appended start [] gs _ later =
+      let none_more : start + 0 ≡ start = omega in
+      subst (λ n. functions_have_room heights imports n gs ≡ true) none_more later
+  appended start (f ∷ rest) gs first later =
+      let (this, more) = both (function_has_room heights imports (get_or heights start 0) f) (functions_have_room heights imports (suc start) rest) first in
+      let moved : start + length (f ∷ rest) ≡ suc start + length rest = omega in
+      ap₂ (λ a b. a && b) this
+        (appended (suc start) rest gs more (subst (λ n. functions_have_room heights imports n gs ≡ true) moved later))
+
+  pub from_groups : (start : ℕ) (fs : List Function) (counts : List ℕ)
+      → InGroups start fs counts → functions_have_room heights imports start fs ≡ true
+  unfolding functions_have_room
+  from_groups start fs [] nothing = ap (functions_have_room heights imports start) nothing
+  from_groups start fs (count ∷ rest) (first, others) =
+      subst (λ gs. functions_have_room heights imports start gs ≡ true) (take-append-drop count fs)
+        (appended start (take count fs) (drop count fs) first (from_groups (start + length (take count fs)) (drop count fs) rest others))

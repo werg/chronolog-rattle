@@ -15,5 +15,7 @@ pub mod Encoder
 pub mod File
 pub mod Observed
 pub mod Parts
+pub mod Room
+pub mod RoomTest
 pub mod Promise
 pub mod PromiseTest

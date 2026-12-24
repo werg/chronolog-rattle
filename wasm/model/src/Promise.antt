@@ -7,7 +7,8 @@
 --
 -- `P input answer` is the promise. It has to hold of every answer that the module gives, at every moment
 -- of every run, whether the run then ends well, traps, or never ends. Nothing says that there is an
--- answer: a module that gives none keeps every promise.
+-- answer: a module that gives none keeps every promise. What `FileKeeps` adds is that the module doesn't
+-- run out of memory or stack (`Wasm.Room`).
 --
 -- The host in JavaScript that this describes is wasm/answers/host.mjs.
 
@@ -17,6 +18,8 @@ from Wasm.File use File, bytes_in
 from Wasm.Interpreter use Host, Outcome, branching, finished, out_of_fuel, perform, returning, stuck, trapping
 from Wasm.Memory use Memory, page_size
 from Wasm.Observed use initial
+from Wasm.Room use HasRoom
+pub from Wasm.Room use most_pages
 from Wasm.Step use Event, Stack
 from Wasm.Syntax use Module, Value, call, i64_of
 from Wasm.Valid use is_valid
@@ -99,10 +102,6 @@ abbrev pub bytes_from : (bytes : ℕ → ℕ) (address count : ℕ) → List ℕ
 bytes_from _ _ zero = []
 bytes_from bytes address (suc count) = bytes address ∷ bytes_from bytes (address + 1) count
 
--- 64 MiB, on every device.
-abbrev pub most_pages : ℕ
-most_pages = 1024
-
 abbrev pub fresh : Memory → (more : ℕ) → Memory
 fresh memory more = record {
   pages = memory.pages + more;
@@ -182,6 +181,7 @@ pub record Keeps (P : (input answer : List ℕ) → Type 0) (m : Module) : Type 
   pub valid : is_valid m ≡ true
   pub answered : (input : List ℕ) (fuel : ℕ) → are_bytes input ≡ true → Answered (P input) (runs m input fuel)
 
--- The promise of a file: its bytes are such a module's, as a browser reads them. Its memory comes from the host.
+-- The promise of a file: its bytes are such a module's, as a browser reads them, and it has the memory and the stack that it needs. Its memory comes
+-- from the host.
 abbrev pub FileKeeps : (P : (input answer : List ℕ) → Type 0) → File → Type 0
-FileKeeps P file = (m : Module) × (encoded_as true m ≡ bytes_in file) × Keeps P m
+FileKeeps P file = (m : Module) × (encoded_as true m ≡ bytes_in file) × Keeps P m × HasRoom m

@@ -11,7 +11,7 @@ What is here is only about logs and what people share on them. Everything that a
 
 ## What a module's proof says, and what it doesn't
 
-`Wasm.Promise.FileKeeps Passes FILE`: for every input, every answer that this file gives, at any moment of any run, keeps the promise `Passes`. Somebody who has only the module, the promise and the proof still has to trust
+`Wasm.Promise.FileKeeps Passes FILE` says that for every input, every answer that this file gives, at any moment of any run, keeps the promise `Passes`. Somebody who has only the module, the promise and the proof still has to trust
 
 - **the promise itself**, as they read it: `specs/Promise.antt` and what it names;
 - **what WebAssembly means**: `wasm/model/src`, with the encoding of the file's bytes, and `Promise.antt` there, which describes the host. A host has to do as it says: fresh memory is zero, and each input gets a fresh instance (`wasm/answers/host.mjs`);
@@ -21,4 +21,6 @@ What is here is only about logs and what people share on them. Everything that a
 
 Not the compiler, the backend, the tactics, or whoever wrote the program.
 
-**It doesn't say that there is an answer.** A module that runs forever, or breaks off, keeps every promise. So silence is never a refusal: a refusal is an answer, and gives its reason. Rattle does show of the source that these programs always come to an answer, but only somebody who builds the module can see that. What somebody gets who leaves follows from the input alone, so any other module with the same proved promise gives the same numbers.
+It also says that the module **has the memory and the stack that it needs** (`HasRoom` in `wasm/model/src/Room.antt`): it never asks for memory, never calls itself or a function that is only known while it runs, and the frames that can lie within each other fit into its stack. So a program that others hand in has no heap for now. This rests on the module's code alone. That each caller hands on the right place on the stack is the backend's affair, and isn't shown here.
+
+**It doesn't say that there is an answer.** A module that runs forever, or breaks off, keeps every promise. So silence is never a refusal: a refusal is an answer, and gives its reason. Rattle does show of the source that these programs always come to an answer, but only somebody who builds the module can see that; and an answer that takes a year is one too. So whoever runs a program that others handed in limits its steps, and takes every way to end without an answer as "no deal". It must never stop the log. What somebody gets who leaves follows from the input alone, so any other module with the same proved promise gives the same numbers.

@@ -20,6 +20,7 @@ from Wasm.Encoder use after_bodies
 from Wasm.File use File, bytes_in, joined, size_of
 from Wasm.Parts use Coded, Part, Parted, all_types, before, flat, from_parts, one_file
 from Wasm.Promise use FileKeeps
+from Wasm.Room use HasRoom
 from Wasm.Syntax use Module
 from WasmBackend.Loading use AreIndices, no_inputs
 from WasmBackend.Program use Layout, module_of
@@ -62,11 +63,12 @@ mod _ {P : (input answer : List ℕ) → Type 0} (stable : Stable P) {limits : C
         → begins found (flat groups) (size_of (one_file codes)) ≡ (true, bytes_in front)
         → after_bodies (module_in found) ≡ bytes_in back
         → joined (front ++ (one_file codes ++ back)) ≡ joined file
+        → HasRoom (module_in found)
         → FileKeeps P file
-    of_module none _ _ _ nothing _ _ = absurd (cc only (ap (λ (p : Bool × List ℕ). p.0) nothing))
-    of_module (some m) is parts coded begins ends same =
+    of_module none _ _ _ nothing _ _ _ = absurd (cc only (ap (λ (p : Bool × List ℕ). p.0) nothing))
+    of_module (some m) is parts coded begins ends same room =
         let (valid, bytes) = from_parts m groups codes front back file parts coded begins ends same in
-        (m, bytes, verified_keeps stable (λ events always. calls_tell events (says events always)) verified (as_written _) layout m is are valid)
+        (m, bytes, verified_keeps stable (λ events always. calls_tell events (says events always)) verified (as_written _) layout m is are valid, room)
 
     -- What the backend gives for this program.
     abbrev pub found : Option Module
@@ -77,5 +79,6 @@ mod _ {P : (input answer : List ℕ) → Type 0} (stable : Stable P) {limits : C
         → begins found (flat groups) (size_of (one_file codes)) ≡ (true, bytes_in front)
         → after_bodies (module_in found) ≡ bytes_in back
         → joined (front ++ (one_file codes ++ back)) ≡ joined file
+        → HasRoom (module_in found)
         → FileKeeps P file
     kept = of_module _ refl

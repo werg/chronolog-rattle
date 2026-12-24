@@ -1,0 +1,2 @@
+pays: You give {gets.ku} ku for {offer.corn} corn; the limit is {most_paid} for each corn.
+sells: You give {gets.corn} corn for {offer.ku} ku; it has to be at least {least_asked} ku for each corn.

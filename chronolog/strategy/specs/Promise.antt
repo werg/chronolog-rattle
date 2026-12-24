@@ -18,6 +18,12 @@ most_paid = 10
 abbrev pub least_asked : ℕ
 least_asked = 12
 
+-- A program may deal only with whoever knows a secret number, and this law allows it. A fund that doesn't adds one line, after `least_asked * …` below:
+--       × (word input 4 ≡ 0)
+-- So there is a deal only if that number is 0. The fund's own `src/main.rt` then refuses every other offer; `proofs/Main` and `kept/Lib` have one line more
+-- each. Whoever hands in a program has nothing to do for it. The program could still know somebody by the amounts that they bring: only a law about
+-- which offers have to be taken could forbid that.
+--
 -- The promise. (`unfoldable`: `main` hands it on, and its tactic needn't look inside.)
 unfoldable pub Passes : (input answer : List ℕ) → Type 0
 Passes input answer =

@@ -105,6 +105,8 @@ far keeps `always` and the limit, under a double negation if MIR's run hadn't ha
 
 The proof has no holes and no axioms. As in Rattle, a run may stop with a stack overflow at any call,
 which every claim allows, so you still need to run a program to know that it makes progress.
+For a module that has no heap and doesn't call itself, `Wasm.Room.HasRoom` says that its frames fit into
+its stack. The build checks that of every program that answers ([`answers/`](answers)).
 
 ## What is trusted
 

@@ -23,6 +23,8 @@ limits=(--step-limit 400000000000 --memory-limit 50GiB)
 say() { echo "$name: $*" >&2; }
 timed() { local what=$1; shift; /usr/bin/time -f "$name: $what: %e s, %U s of processors, %M KB" "$@"; }
 cp "$build/$name.wasm" "$out/"
+# (nobody should find a module here that has no proof)
+trap '[ $? = 0 ] || rm -f "$out/$name.wasm"' EXIT
 
 # What the module's build has shown last is on no file yet, since a run keeps what the module in hand imports, and not that itself.
 cd "$build"
@@ -46,7 +48,7 @@ cd "$out"
   ("WasmBackend.Loading.with_inputs" "Build.Indices.value") "Build.Whole.main"
   ("Rattle-$name-contracts.main-guarantee" {0} ("RattleSpecs.ThisTarget.targeting" "RattleLanguage.Target.x86_64")) (λ events it. it) ("Program.theorem" {0})
   "Build.Laid.value" "Kept.file" "Build.Checked.are_indices" "Kept.groups" "Kept.codes" "Kept.front" "Kept.back"
-  "Kept.parted" "Kept.coded" "Kept.begins" "Kept.ends" "Kept.whole"
+  "Kept.parted" "Kept.coded" "Kept.begins" "Kept.ends" "Kept.whole" "Kept.room"
 END
 } > equations
 timed 'to write the equations' python3 -I "$fork/antt/tools/equation.py" "$antt" "$out/all" Kept.open < equations > kept.core.antt

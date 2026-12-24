@@ -1,0 +1,82 @@
+-- Tests of `Wasm.Room`: which functions have room, and that each way to need more than there is is refused.
+
+from Prim.Native.Nat use ℕ
+from Wasm.Room use code_calls, function_has_room, functions_have_room, instr_calls, starts_with_room
+from Wasm.Syntax use
+    Code, Function, Module, block, call, call_indirect, compare, const, done, drop, i32_of, i64, i64_of, if, local_get, loop, lt,
+    memory_grow, plain, unreachable, unsigned, ◌⨾◌
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌∷◌
+from std.Path use refl, ◌≡◌
+
+-- A function with a frame of 80 bytes, which asks at its beginning whether that fits. So it takes 1,104 bytes itself.
+unfoldable tested : Code → Function
+tested body = record {
+  type = plain;
+  locals = [];
+  body = local_get 0 ⨾ const (i64_of 65616) ⨾ compare i64 (lt unsigned) ⨾ if plain (call 0 ⨾ unreachable ⨾ done) done ⨾ body;
+}
+
+unfoldable room : (heights : List ℕ) → List Function → Bool
+unfolding functions_have_room
+room heights fs = functions_have_room heights 6 0 fs
+
+one_after_the_other : room [ 1104, 2208 ] [ tested (call 2 ⨾ done), tested (loop plain (call 6 ⨾ done) ⨾ call 6 ⨾ done) ] ≡ true
+unfolding room tested functions_have_room function_has_room code_calls instr_calls
+one_after_the_other = refl
+
+claims_too_little : room [ 1104, 2207 ] [ tested done, tested (call 6 ⨾ done) ] ≡ false
+unfolding room tested functions_have_room function_has_room code_calls instr_calls
+claims_too_little = refl
+
+calls_itself : room [ 1000000 ] [ tested (call 6 ⨾ done) ] ≡ false
+unfolding room tested functions_have_room function_has_room code_calls instr_calls
+calls_itself = refl
+
+call_each_other : room [ 1000000, 2000000 ] [ tested (call 7 ⨾ done), tested (call 6 ⨾ done) ] ≡ false
+unfolding room tested functions_have_room function_has_room code_calls instr_calls
+call_each_other = refl
+
+has_no_height : room [] [ tested done ] ≡ false
+unfolding room tested functions_have_room function_has_room code_calls instr_calls
+has_no_height = refl
+
+calls_through_the_table : room [ 1000000 ] [ tested (const (i32_of 0) ⨾ call_indirect plain ⨾ done) ] ≡ false
+unfolding room tested functions_have_room function_has_room code_calls instr_calls
+calls_through_the_table = refl
+
+asks_the_host_for_memory : room [ 1000000 ] [ tested (block plain (const (i64_of 8) ⨾ call 3 ⨾ drop ⨾ done) ⨾ done) ] ≡ false
+unfolding room tested functions_have_room function_has_room code_calls instr_calls
+asks_the_host_for_memory = refl
+
+grows_its_memory : room [ 1000000 ] [ tested (loop plain (const (i32_of 1) ⨾ memory_grow ⨾ drop ⨾ done) ⨾ done) ] ≡ false
+unfolding room tested functions_have_room function_has_room code_calls instr_calls
+grows_its_memory = refl
+
+breaks_off : room [ 1000000 ] [ tested (call 0 ⨾ done) ] ≡ false
+unfolding room tested functions_have_room function_has_room code_calls instr_calls
+breaks_off = refl
+
+-- The last function begins the run, and gives the program's own first one its place on the stack.
+unfoldable begins : (first_frame pages : ℕ) → Module
+begins first_frame pages = record {
+  imports = [ plain, plain, plain, plain, plain, plain ];
+  functions = [ tested done, record { type = plain; locals = []; body = const (i64_of 0) ⨾ const (i64_of first_frame) ⨾ call 6 ⨾ drop ⨾ done } ];
+  table = [];
+  globals = [];
+  pages = pages;
+  max_pages = 1024;
+  data_segments = [];
+}
+
+it_fits : starts_with_room [ 1104, 2128 ] (begins 67664 1024) ≡ true
+unfolding begins tested starts_with_room
+it_fits = refl
+
+one_byte_too_low : starts_with_room [ 1104, 2128 ] (begins 67663 1024) ≡ false
+unfolding begins tested starts_with_room
+one_byte_too_low = refl
+
+more_memory_than_a_host_has : starts_with_room [ 1104, 2128 ] (begins 67664 1025) ≡ false
+unfolding begins tested starts_with_room
+more_memory_than_a_host_has = refl
