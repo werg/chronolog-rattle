@@ -1,0 +1,33 @@
+-- From the numbers that `terms.rt` answers to the bytes that `main` gives.
+from RattleGenerated.Prelude use ThisTarget
+mod Main {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌*◌, ◌≤◌
+use Rattle.strategy.crate.needs {𝓁} as needs
+from Rattle.answers.specs.Lemmas.Words use word_taken
+from Rattle.strategy.specs.Promise use Passes, least_asked, most_paid, word
+from native.List use length-take_of_le, take
+from std.Logic use inl, inr
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub act-returns : needs.act-returns-goal
+unfolding Passes
+act-returns known answer is =
+    let all = known.args.given.now in
+    let written = known.borrow-put_words.new in
+    let gets = known.in_ok-gets.field-0 in
+    let says = known.put_words.ensures.unnamed-2 in
+    let same : written ≡ answer = cc only is in
+    let deal = known.answer-gets.ensures in
+    let pays : gets.ku ≤ most_paid * known.word-2.result = rw known.in_ok-gets.is at deal.pays in
+    let sells : least_asked * gets.corn ≤ known.word.result = rw known.in_ok-gets.is at deal.sells in
+    let ku : word (take 40 all) 0 ≡ known.word.result = word_taken 40 all 0 omega ∙ sym known.word.ensures.value in
+    let corn : word (take 40 all) 1 ≡ known.word-2.result = word_taken 40 all 1 omega ∙ sym known.word-2.ensures.value in
+    subst (Passes (take 40 all)) same
+      ( length-take_of_le 40 all (omega only known.ranges.given-length)
+      , inr ( known.ranges-returned-answer.answer-length
+            , rw (says 0 omega, corn) pays
+            , rw (says 1 omega, ku) sells ) )
+
+pub no_deal-returns : needs.no_deal-returns-goal
+unfolding Passes
+no_deal-returns known = (length-take_of_le 40 known.args.given.now (omega only known.ranges.given-length), inl refl)

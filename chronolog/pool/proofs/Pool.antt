@@ -1,9 +1,9 @@
 -- The goals of `pool.rt` that the tactic leaves: what a loop has done for the places before `i`, and then for all.
 from RattleGenerated.Prelude use ThisTarget
 mod Pool {𝓁} ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
 use Rattle.pool.crate.needs {𝓁} as needs
-from Rattle.pool.crate.proofs.Numbers use is_at, nothing_at, put_at, put_beside
+from Rattle.answers.specs.Lemmas.Words use is_at, nothing_at, put_at, put_beside
 from Rattle.pool.specs use Fair, at, listed, meant, part, pool, worth
 from Rattle.pool.specs.Law use each_is_fair, worth_times
 from RattleGenerated.Prelude use List, leb, true

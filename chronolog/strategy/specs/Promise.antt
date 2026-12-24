@@ -1,0 +1,26 @@
+-- What the program's bytes mean, and what it promises of its answer: the fund's law.
+--
+-- The input is 5 numbers of 8 bytes, the lowest byte first: the ku and the corn that somebody brings, the ku and the corn that the strategy
+-- holds, and a number of theirs. Nobody tells the program who they are, so everybody gets the same for the same.
+-- The answer is 2 numbers, the ku and the corn that they get. Or it is one byte, 0: there is no deal. It has no place for anybody else to get something.
+from Prim.Native.Nat use ℕ, ◌*◌, ◌≤◌
+pub from Rattle.answers.specs use word
+from native.List use length
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+-- The most ku for one corn.
+abbrev pub most_paid : ℕ
+most_paid = 10
+
+-- The fewest ku that one corn is sold for.
+abbrev pub least_asked : ℕ
+least_asked = 12
+
+-- The promise. (`unfoldable`: `main` hands it on, and its tactic needn't look inside.)
+unfoldable pub Passes : (input answer : List ℕ) → Type 0
+Passes input answer =
+    (length input ≡ 40)
+    × ( (answer ≡ [ 0 ])
+      ⊎ ((length answer ≡ 16) × (word answer 0 ≤ most_paid * word input 1) × (least_asked * word answer 1 ≤ word input 0)) )

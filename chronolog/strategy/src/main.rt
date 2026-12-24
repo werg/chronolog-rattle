@@ -1,0 +1,70 @@
+//! Somebody's strategy trades with a fund's money. It answers one offer: 5 numbers in, and out what whoever made it gets, or that there is no deal.
+//! `specs/Promise.antt` says what the bytes mean and what is promised of them. The strategy itself is `terms.rt`.
+
+#![total]
+#![never_panics]
+#![targets("x86_64-linux")]
+
+mod terms;
+
+use answers::{put_words, word};
+
+/// What the strategy holds now. What is brought isn't in it yet.
+#[derive(Drop)]
+pub struct Stock {
+    pub ku: u64,
+    pub corn: u64,
+}
+
+/// What somebody brings, and a number of theirs, for whatever the strategy wants it to mean.
+#[derive(Drop)]
+pub struct Offer {
+    pub ku: u64,
+    pub corn: u64,
+    pub n: u64,
+}
+
+/// What they get for it.
+#[derive(Drop)]
+pub struct Gets {
+    pub ku: u64,
+    pub corn: u64,
+}
+
+/// Anybody's strategy, within the fund's law. `None` means no deal.
+pub trait Terms {
+    fn answer(&self, mine: &Stock, offer: &Offer) -> Option<Gets>
+        ensures pays { elim result [ Some gets ↦ gets.ku ≤ specs.most_paid * offer.now.corn | None ↦ specs.no_deal ] }
+        ensures sells { elim result [ Some gets ↦ specs.least_asked * gets.corn ≤ offer.now.ku | None ↦ specs.no_deal ] };
+}
+
+fn act(given: &[u8; 41]) -> Option<[u8; 16]>
+    ensures { (answer : List ℕ) → result ≡ Some answer → specs.Passes (take 40 given.now) answer }
+{
+    let offer = Offer { ku: word(given, 0), corn: word(given, 1), n: word(given, 4) };
+    let gets = terms::Mine.answer(&Stock { ku: word(given, 2), corn: word(given, 3) }, &offer)?;
+    let mut answer = [0; 16];
+    put_words(&[gets.ku, gets.corn], &mut answer);
+    Some(answer)
+}
+
+fn no_deal(given: &[u8; 41]) -> [u8; 1]
+    ensures { specs.Passes (take 40 given.now) result }
+{
+    [0]
+}
+
+#[partial]
+fn main() -> u8
+    always io { specs.Own (specs.Answers specs.Passes) io.log }
+{
+    let mut given = [0; 41];
+    let Some(40) = answers::input(&mut given) else {
+        return 1;
+    };
+    let taken = match act(&given) {
+        Some(answer) => answers::answer(&answer),
+        None => answers::answer(&no_deal(&given)),
+    };
+    if taken { 0 } else { 1 }
+}

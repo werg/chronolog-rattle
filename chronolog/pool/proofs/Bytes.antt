@@ -1,59 +1,20 @@
 -- The goals of `main.rt` that the tactic leaves: numbers as bytes, and the bytes' promise from what `step` and `leave` say.
 from RattleGenerated.Prelude use ThisTarget
 mod Bytes {𝓁} ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 use Rattle.pool.crate.needs {𝓁} as needs
-from Rattle.pool.crate.proofs.Numbers use eight_bytes, is_at, nothing_at, put_at, put_beside
+from Rattle.answers.specs.Lemmas.Words use is_at, word_taken
 from Rattle.pool.specs use Fair, at, four, leave, listed, part, pool, word
 from Rattle.pool.specs.Promise use Leaves, Passes, Steps
-from RattleGenerated.Prelude use List, Some, [], ◌∷◌
-from native.List use get_elem?, get_elem?-eq-get_or, get_or, get_or-take, length, length-take_of_le, take
-from std.Logic use inl, inr, ◌⊎◌
+from RattleGenerated.Prelude use List, [], ◌∷◌
+from native.List use length, length-take_of_le, take
+from std.Logic use inl, inr
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
-pub word-returns : needs.word-returns-goal
-word-returns known =
-    let l = known.args.bytes.now in
-    let place : (k v : ℕ) → get_elem? l (known.i.result + k) ≡ Some v → at l (8 * known.args.at + k) ≡ v =
-      λ k v is. is_at {l = l} (subst (λ i. get_elem? l (i + k) ≡ Some v) known.i.is is) in
-    rw ( is_at {l = l} (subst (λ i. get_elem? l i ≡ Some known.element-bytes-5.value) known.i.is known.element-bytes-5.is), place 1 _ known.element-bytes-6.is
-       , place 2 _ known.element-bytes-7.is, place 3 _ known.element-bytes-8.is, place 4 _ known.element-bytes.is
-       , place 5 _ known.element-bytes-2.is, place 6 _ known.element-bytes-3.is, place 7 _ known.element-bytes-4.is)
-      (omega only (known.low.is, known.high.is))
-
-pub written-loop-i-preserved : needs.written-loop-i-preserved-goal
-written-loop-i-preserved known k less =
-    let bytes = known.loop-i.bytes in
-    let i = known.loop-i.i in
-    let cases : (k < i) ⊎ (k ≡ i) = omega only (less, known.i.is) in
-    elim cases [
-      | inl before ↦ rw (put_beside bytes (omega only before)) (known.loop-i.invariant k before)
-      | inr same ↦ rw (same, put_at bytes known.element-bytes.is, is_at {l = known.args.words.now} known.element-words.is) refl
-    ]
-
-pub written-returns : needs.written-returns-goal
-written-returns known k less =
-    let bytes = known.loop-i.bytes in
-    let words = known.args.words.now in
-    let v = at words k in
-    let small : v < 18446744073709551616 = known.ranges.words-items k v (get_elem?-eq-get_or words 0 (omega only (less, known.ranges.words-length))) in
-    let byte : (j : ℕ) → j < 8 → at bytes (8 * k + j) ≡ v / 2 ^ (8 * j) % 256 = λ j few.
-      let whole : (8 * k + j) / 8 ≡ k = omega only few in
-      let rest : (8 * k + j) % 8 ≡ j = omega only few in
-      known.loop-i.invariant (8 * k + j) (omega only (few, less, known.loop-i-test.is))
-        ∙ ap (λ n. at words n / 2 ^ (8 * ((8 * k + j) % 8)) % 256) whole ∙ ap (λ n. v / 2 ^ (8 * n) % 256) rest in
-    let first : at bytes (8 * k) ≡ v % 256 = ap (at bytes) omega ∙ byte 0 omega ∙ omega in
-    rw (first, byte 1 omega, byte 2 omega, byte 3 omega, byte 4 omega, byte 5 omega, byte 6 omega, byte 7 omega) (eight_bytes v small)
-
 -- The program holds 193 bytes and has read 192. The numbers are the same.
-word_taken : (all : List ℕ) (k : ℕ) → k < 24 → word (take 192 all) k ≡ word all k
-word_taken all k few =
-    let same : (j : ℕ) → j < 8 → at (take 192 all) (8 * k + j) ≡ at all (8 * k + j) = λ j less. get_or-take 192 all (8 * k + j) 0 (omega only (few, less)) in
-    rw ( get_or-take 192 all (8 * k) 0 (omega only few), same 1 omega, same 2 omega, same 3 omega, same 4 omega, same 5 omega, same 6 omega, same 7 omega) refl
-
 four_taken : (all : List ℕ) (k : ℕ) → k ≤ 20 → four (take 192 all) k ≡ four all k
 four_taken all k few =
-    rw (word_taken all k (omega only few), word_taken all (k + 1) (omega only few), word_taken all (k + 2) (omega only few), word_taken all (k + 3) (omega only few)) refl
+    rw (word_taken 192 all k (omega only few), word_taken 192 all (k + 1) (omega only few), word_taken 192 all (k + 2) (omega only few), word_taken 192 all (k + 3) (omega only few)) refl
 
 four_places : (l : List ℕ) → length l ≡ 4 → [ at l 0, at l 1, at l 2, at l 3 ] ≡ l
 four_places [] long = absurd (omega only long)
@@ -87,13 +48,14 @@ steps input _ _ _ _ _ _ _ _ _ _ _ is_list is_has is_shares is_m is_puts is_new i
     , rw (is_left, is_m, is_shares, is_new) shares )
 
 pub act-returns-clause-passes : needs.act-returns-clause-passes-goal
+unfolding Passes
 act-returns-clause-passes known answer is =
     let all = known.args.given.now in
     let input = take 192 all in
     let given = known.if-kind-eq0 in
-    let written = known.written.result in
+    let written = known.borrow-put_words.new in
     let same : written ≡ answer = cc only is in
-    let says = known.written.ensures.value in
+    let says = known.put_words.ensures.unnamed-2 in
     let next : four written 0 ≡ given.next =
       rw ( says 0 omega, says 1 omega, says 2 omega, says 3 omega
          , sym (is_at {l = given.next} known.element-next.is), sym (is_at {l = given.next} known.element-next-2.is)
@@ -106,11 +68,12 @@ act-returns-clause-passes known answer is =
         (four_places given.gets known.ranges-if-kind-eq0.gets-length) in
     let left : word written 4 ≡ given.left = says 4 omega in
     let has : four input 0 ≡ known.four.result = four_taken all 0 omega ∙ sym known.four.ensures.value in
-    let shares : word input 4 ≡ known.word.result = word_taken all 4 omega ∙ sym known.word.ensures.value in
-    let kind : word input 9 ≡ known.word-2.result = word_taken all 9 omega ∙ sym known.word-2.ensures.value in
-    let m : word input 10 ≡ known.word-3.result = word_taken all 10 omega ∙ sym known.word-3.ensures.value in
+    let shares : word input 4 ≡ known.word.result = word_taken 192 all 4 omega ∙ sym known.word.ensures.value in
+    let kind : word input 9 ≡ known.word-2.result = word_taken 192 all 9 omega ∙ sym known.word-2.ensures.value in
+    let m : word input 10 ≡ known.word-3.result = word_taken 192 all 10 omega ∙ sym known.word-3.ensures.value in
     subst (Passes input) same
-      ( length-take_of_le 192 all (omega only known.ranges.given-length), known.written.range-length
+      ( length-take_of_le 192 all (omega only known.ranges.given-length)
+      , inl ( known.ranges-returned-answer.answer-length
       , λ zero. elim given.branch [
           | inl way ↦
             let fact = rw way.in_ok-left.is at way.leave-left.ensures.value in
@@ -127,7 +90,7 @@ act-returns-clause-passes known answer is =
             steps input written list known.four.result way.four-else-kind-eq0.result way.borrow-step.new way.borrow-step-else-kind-eq0.new
               way.borrow-step-else-kind-eq0-2.new known.word.result known.word-3.result way.word-else-kind-eq0.result way.in_ok-left-2.field-0
               (four_taken all 5 omega ∙ sym known.four-2.ensures.value) has shares m
-              (four_taken all 11 omega ∙ sym way.four-else-kind-eq0.ensures.value) (word_taken all 23 omega ∙ sym way.word-else-kind-eq0.ensures.value)
+              (four_taken all 11 omega ∙ sym way.four-else-kind-eq0.ensures.value) (word_taken 192 all 23 omega ∙ sym way.word-else-kind-eq0.ensures.value)
               (next ∙ way.next-is) (left ∙ way.left-is) (gets ∙ way.gets-is)
               ( subst (λ n. Fair (listed (at list) n) (pool known.four.result known.word.result) (pool way.borrow-step.new way.in_ok-left-2.field-0))
                   known.four-2.range-length fact.0
@@ -135,4 +98,26 @@ act-returns-clause-passes known answer is =
               , λ i. answered.0 i ∙ ap (λ l. at l i) (way.four-else-kind-eq0-2.ensures.value ∙ sym (four_taken all 15 omega))
               , λ i. answered.1 i ∙ ap (λ l. at l i) (way.four-else-kind-eq0-3.ensures.value ∙ sym (four_taken all 19 omega))
               , added ∙ ap (λ n. known.word.result + n) answered.2 )
-        ] )
+        ] ) )
+
+pub why-returns : needs.why-returns-goal
+unfolding Passes
+why-returns known =
+    let all = known.args.given.now in
+    let shares : word (take 192 all) 4 ≡ word all 4 = word_taken 192 all 4 omega in
+    let kind : word (take 192 all) 9 ≡ known.word-2.result = word_taken 192 all 9 omega ∙ sym known.word-2.ensures.value in
+    let m : word (take 192 all) 10 ≡ known.word-3.result = word_taken 192 all 10 omega ∙ sym known.word-3.ensures.value in
+    let is_shares : known.word.result ≡ word all 4 = known.word.ensures.value in
+    ( length-take_of_le 192 all (omega only known.ranges.given-length)
+    , inr (elim known.if-kind-ne0.branch [
+        | inl way ↦ (λ zero. absurd (way.if-kind-ne0.is (sym kind ∙ zero)), λ _. way.value-is)
+        | inr way ↦
+          ( λ _. elim way.if-m-shares.branch [
+              | inl more ↦ inl (way.value-is ∙ more.value-is, rw (shares, m, sym is_shares) more.if-m-shares.is)
+              | inr enough ↦ elim (known.requires (sym known.word-2.ensures.value ∙ way.if-kind-ne0.is)) [
+                | inl more ↦ absurd (omega (more, known.word-3.ensures.value, is_shares, enough.if-m-shares.is))
+                | inr none ↦ inr (way.value-is ∙ enough.value-is, shares ∙ none)
+              ]
+            ]
+          , λ other. absurd (other (kind ∙ way.if-kind-ne0.is)) )
+      ]) )

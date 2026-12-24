@@ -1,0 +1,19 @@
+-- The promise follows from its double negation (`Told.Firm`), since all that it says can be decided.
+from Prim.Native.Nat use ℕ, ◌*◌, ◌≤◌
+from Rattle.strategy.specs.Promise use Passes, least_asked, most_paid, word
+from Told.Firm use Firm, at_most, either, part, same, same_list
+from WasmBackend.Proof.Promised use Stable
+from native.Decide use ℕ_discrete
+from native.List use length
+from std.List use List
+from std.Path use ap, ◌≡◌
+
+deal : (input answer : List ℕ)
+    → Firm ((length answer ≡ 16) × (word answer 0 ≤ most_paid * word input 1) × (least_asked * word answer 1 ≤ word input 0))
+deal input answer never = (part (λ it. it.0) same never, part (λ it. it.1) at_most never, part (λ it. it.2) at_most never)
+
+pub stable : Stable Passes
+unfolding Passes
+stable input answer never =
+    ( part (λ it. it.0) same never
+    , part (λ it. it.1) (either (ℕ_discrete (length answer) 1) (λ is. ap length is) (λ it is. absurd (omega (it.0, is))) same_list (deal input answer)) never )

@@ -1,0 +1,8 @@
+-- The fund's law, and what the program's bytes mean in it.
+pub mod Promise
+pub from Rattle.answers.specs use Answers, Own, word
+pub from Rattle.strategy.specs.Promise use Passes, least_asked, most_paid
+
+-- No deal keeps every law.
+abbrev pub no_deal : Type 0
+no_deal = Unit

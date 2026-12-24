@@ -1,8 +1,8 @@
 -- The pool's law, and what a slice of numbers means in it.
 pub mod Law
 pub mod Promise
-pub from Rattle.chronolog.specs use Answers, Own
-pub from Rattle.pool.specs.Promise use Passes, four, word
+pub from Rattle.answers.specs use Answers, Own, word
+pub from Rattle.pool.specs.Promise use Passes, four
 pub from Rattle.pool.specs.Law use Fair, Holds, Kind, Pool, each, leave, listed, part, worth
 from Prim.Native.Nat use ℕ
 from RattleGenerated.Prelude use List

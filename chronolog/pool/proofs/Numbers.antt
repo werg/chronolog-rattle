@@ -2,11 +2,7 @@
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
 from native.Bool use eqb, leb, ltb
 from native.Nat use add-mul, div-le_of_le-mul, mul-le-mul, mul-le-mul_right, mul_assoc, mul_comm
-from RattleGenerated.Prelude use Some, List
-from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
-from native.List use get_elem?, get_elem?-eq-get_or, get_or, get_or-eq_default, get_or-set-ne, get_or-set_same, length, set
 from std.Bool use ◌&&◌, ◌||◌
-from std.Logic use ◌≢◌
 from std.Path use ap, sym, ◌∙◌, ◌≡◌
 
 abbrev pub half : ℕ
@@ -42,22 +38,3 @@ halves_compare x0 x1 y0 y1 a b is_a small_x is_b small_y = grind
 -- One more part of a list's worth, and one part of what somebody takes along.
 pub part_fits : (m has shares : ℕ) → m ≤ shares → 0 < shares → has ≤ most → (m * has / shares ≤ has) × (m * has ≤ most * most → m * has < half * half)
 part_fits m has shares less some small = (div-le_of_le-mul shares (mul-le-mul_right has less), λ it. omega it)
-
--- A place of a list as a number.
-pub is_at : {l : List ℕ} {i v : ℕ} → get_elem? l i ≡ Some v → get_or l i 0 ≡ v
-is_at {l} {i} is = grind only (get_elem?-eq-get_or l 0 (at_bound l i is), is)
-
-pub nothing_at : {l : List ℕ} {i : ℕ} → length l ≤ i → get_or l i 0 ≡ 0
-nothing_at {l} = get_or-eq_default l 0
-
-pub put_at : (l : List ℕ) {i v x : ℕ} → get_elem? l i ≡ Some x → get_or (set l i v) i 0 ≡ v
-put_at l {i} {v} is = get_or-set_same l i v 0 (at_bound l i is)
-
-pub put_beside : (l : List ℕ) {i j v : ℕ} → j ≢ i → get_or (set l i v) j 0 ≡ get_or l j 0
-put_beside l {i} {j} {v} other = get_or-set-ne l i j v 0 λ same. other (sym same)
-
--- A number below 2^64 is its eight bytes.
-pub eight_bytes : (v : ℕ) → v < 18446744073709551616
-    → v % 256 + 256 * (v / 256 % 256 + 256 * (v / 65536 % 256 + 256 * (v / 16777216 % 256)))
-        + 4294967296 * (v / 4294967296 % 256 + 256 * (v / 1099511627776 % 256 + 256 * (v / 281474976710656 % 256 + 256 * (v / 72057594037927936 % 256)))) ≡ v
-eight_bytes v small = omega

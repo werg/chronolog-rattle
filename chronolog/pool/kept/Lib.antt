@@ -1,0 +1,59 @@
+-- The promise follows from its double negation (`Told.Firm`), since all that it says can be decided.
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.pool.specs.Law use Fair, Holds, Pool, listed
+from Rattle.pool.specs.Promise use Leaves, Moves, Passes, Stays, Steps, afterwards, before, from_place, word
+from Told.Firm use Firm, at_most, each, either, less, part, same, same_list
+from WasmBackend.Proof.Promised use Stable
+from native.Decide use ℕ_discrete
+from native.List use get_or, length
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, ◌≡◌
+
+fair : (w : Holds) (n : ℕ) (a b : Pool) → Firm (Fair (listed w n) a b)
+fair w n a b never = elim (ℕ_discrete a.shares 0) [
+  | yes none ↦ inl none
+  | no some ↦ inr (at_most λ not. never λ it. elim it [ inl none ↦ some none | inr is ↦ not is ])
+]
+
+mod _ (input answer : List ℕ) where
+  leaves : Firm (Leaves input answer)
+  leaves never =
+      (part (λ it. it.0) at_most never, part (λ it. it.1) less never, part (λ it. it.2) same never, part (λ it. it.3) (each λ _. same) never
+        , part (λ it. it.4) (each λ _. same) never)
+
+  steps : Firm (Steps input answer)
+  steps never =
+      (part (λ it. it.0) (fair (from_place input 5) 4 (before input answer) (afterwards input answer)) never, part (λ it. it.1) (each λ _. same) never
+        , part (λ it. it.2) (each λ _. same) never, part (λ it. it.3) same never)
+
+  moves : Firm (Moves input answer)
+  moves never = (part (λ it. it.0) same never, part (λ it. it.1) (each λ _. leaves) never, part (λ it. it.2) (each λ _. steps) never)
+
+  too_many : Firm ((answer ≡ [ 1 ]) × ((before input answer).shares < word input 10))
+  too_many never = (part (λ it. it.0) same_list never, part (λ it. it.1) less never)
+
+  none_there : Firm ((answer ≡ [ 2 ]) × ((before input answer).shares ≡ 0))
+  none_there never = (part (λ it. it.0) same_list never, part (λ it. it.1) same never)
+
+  first_is : {n : ℕ} → answer ≡ [ n ] → get_or answer 0 0 ≡ n
+  first_is is = ap (λ l. get_or l 0 0) is
+
+  -- The byte tells which reason.
+  stays : Firm (Stays input answer)
+  stays never =
+      ( part (λ it. it.0) (each λ _. either (ℕ_discrete (get_or answer 0 0) 1) (λ it. first_is it.0) (λ it is. absurd (omega (first_is it.0, is))) too_many none_there) never
+      , part (λ it. it.1) (each λ _. same_list) never )
+
+  -- Why nothing moves is one byte.
+  short : Stays input answer → length answer ≡ 72 → ⊥
+  short it is = elim (ℕ_discrete (word input 9) 0) [
+    | yes zero ↦ elim (it.0 zero) [ inl why ↦ omega (ap length why.0, is) | inr why ↦ omega (ap length why.0, is) ]
+    | no other ↦ omega (ap length (it.1 other), is)
+  ]
+
+pub stable : Stable Passes
+unfolding Passes
+stable input answer never =
+    ( part (λ it. it.0) same never
+    , part (λ it. it.1) (either (ℕ_discrete (length answer) 72) (λ it. it.0) (short input answer) (moves input answer) (stays input answer)) never )

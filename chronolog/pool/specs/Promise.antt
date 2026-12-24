@@ -3,20 +3,14 @@
 -- The input is 24 numbers of 8 bytes, the lowest byte first: how much there is of the 4 assets, the shares, what one of each asset
 -- counts, the act (0: leave), the shares that go out or are given back, and for any other act what comes in of each asset, what the asker
 -- gets, what the keeper gets, and the new shares. The answer is 9 numbers: what there is of each asset, the shares, and what the asker gets.
-from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+-- Or it is one byte, which says why nothing moves.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+pub from Rattle.answers.specs use word
 from Rattle.pool.specs.Law use Fair, Pool, leave, listed, part
 from native.List use get_or, length
 from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌
 from std.Path use ◌≡◌
-
-abbrev byte : List ℕ → ℕ → ℕ
-byte bytes i = get_or bytes i 0
-
-abbrev pub word : List ℕ → ℕ → ℕ
-word bytes at =
-    let i = 8 * at in
-    byte bytes i + 256 * (byte bytes (i + 1) + 256 * (byte bytes (i + 2) + 256 * byte bytes (i + 3)))
-      + 4294967296 * (byte bytes (i + 4) + 256 * (byte bytes (i + 5) + 256 * (byte bytes (i + 6) + 256 * byte bytes (i + 7))))
 
 abbrev pub four : List ℕ → ℕ → List ℕ
 four bytes at = [ word bytes at, word bytes (at + 1), word bytes (at + 2), word bytes (at + 3) ]
@@ -47,8 +41,16 @@ mod _ (input answer : List ℕ) where
       × ((i : ℕ) → from_place answer 5 i ≡ from_place input 15 i)
       × (afterwards.shares + word input 10 ≡ before.shares + word input 23)
 
-  -- The promise.
-  abbrev pub Passes : Type 0
-  Passes =
-      (length input ≡ 192) × (length answer ≡ 72)
-      × ((word input 9 ≡ 0) → Leaves) × (¬ (word input 9 ≡ 0) → Steps)
+  abbrev pub Moves : Type 0
+  Moves = (length answer ≡ 72) × ((word input 9 ≡ 0) → Leaves) × (¬ (word input 9 ≡ 0) → Steps)
+
+  -- Nobody who wants to leave is held back, but for one of two reasons, and the answer says which: 1, they ask for more shares than there
+  -- are; 2, there are none. 3 is for any other act, whose terms answered what may not pass.
+  abbrev pub Stays : Type 0
+  Stays =
+      ((word input 9 ≡ 0) → ((answer ≡ [ 1 ]) × (before.shares < word input 10)) ⊎ ((answer ≡ [ 2 ]) × (before.shares ≡ 0)))
+      × (¬ (word input 9 ≡ 0) → answer ≡ [ 3 ])
+
+  -- The promise. (`unfoldable`: `main` hands it on, and its tactic needn't look inside.)
+  unfoldable pub Passes : Type 0
+  Passes = (length input ≡ 192) × (Moves ⊎ Stays)
