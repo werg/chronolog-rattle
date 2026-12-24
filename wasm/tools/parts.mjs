@@ -67,7 +67,7 @@ named -= parts.reduce((all, it) => all + it.count, 0);
 
 const behind = at, groups = [];
 
-// ---- Whether it has the memory and the stack that it needs, as `Wasm.Room` has it
+// ---- Bounded resource & host-interface check (`Wasm.Room.HasRoom`; or opt-in `STATIC_ROOM=1` for `HasStaticRoom`)
 
 at = sections[2];
 const imported = vector(() => {
@@ -83,38 +83,54 @@ const imported = vector(() => {
   return { pages: least };
 });
 const hosts = imported.filter((it) => it.function).length, pages = imported.find((it) => it.pages !== undefined).pages;
-const KIB = 1024, STACK_END = 65536, PER_CALL = 1024, MOST_PAGES = 1024;
+const totalFunctions = hosts + parts.length;
+const KIB = 1024, STACK_END = 65536, PER_CALL = 1024, MOST_PAGES = 1024, HOST_IMPORTS = 6;
+const staticRoom = process.env.STATIC_ROOM === '1';
 const problems = new Set(), heights = [], open = new Set(), OVERFLOW = 0, PANIC = 1, SYSTEM = 2;
-// (local.get 0, i64.const, i64.lt_u, if, call 0, unreachable, else, end)
-const begins = Buffer.from([0x20, 0, 0x42]), stops = Buffer.from([0x54, 0x04, 0x40, 0x10, 0, 0, 0x05, 0x0b]);
-const HEAP = 'It asks for memory while it runs. Nothing shows that there is enough, and if not it dies. So nothing that lies on the heap is allowed:\n' +
-  '  no `Vec`, `Box`, `String` or the like. Use arrays of a fixed size.';
-const height = (k) => {
-  if (heights[k] !== undefined) return heights[k];
-  if (open.has(k)) return problems.add('A function calls itself, directly or through others. Each call takes some of the stack, and nothing shows how many there will be. Use a loop.'), 0;
-  open.add(k);
-  const { code, calls, constants, locals, table, grows } = parts[k];
-  let guard = 3;
-  while (code[guard] >= 128) guard++;
-  const tested = begins.equals(code.subarray(0, 3)) && stops.equals(code.subarray(guard + 1, guard + 1 + stops.length));
-  const own = PER_CALL + (tested ? Math.max(constants[0] - STACK_END, 0) : 0) + 8 * locals;
-  if (table) problems.add('It calls a function that is only known while it runs (a `fn` value or a `dyn`). Nothing shows how much stack that takes.');
-  const others = calls.slice(tested ? 1 : 0);
-  if (grows || others.some((it) => it > SYSTEM && it < hosts)) problems.add(HEAP);
-  if (others.includes(PANIC)) problems.add('It can still break off with an error, as far as its module shows.');
-  if (others.includes(OVERFLOW)) problems.add('It has something that this compiler can\'t turn into WebAssembly, and would break off there.');
-  const highest = Math.max(0, ...others.filter((it) => it >= hosts).map((it) => height(it - hosts)));
-  open.delete(k);
-  return (heights[k] = own + highest);
-};
-parts.forEach((_, k) => height(k));
-const stack = parts.at(-1).constants[1] - STACK_END, taken = heights.at(-1);
-if (!problems.size && taken > stack) {
-  problems.add(`Its functions take up to ${Math.ceil(taken / KIB)} KiB of stack, one within the other, and there are ${Math.floor(stack / KIB)}. Use smaller arrays, or fewer functions within each other.`);
+const firstFrame = parts.at(-1)?.constants?.[1] ?? 0;
+
+if (staticRoom) {
+  // Opt-in static no-heap / acyclic stack check (`Wasm.Room.HasStaticRoom`).
+  const begins = Buffer.from([0x20, 0, 0x42]), stops = Buffer.from([0x54, 0x04, 0x40, 0x10, 0, 0, 0x05, 0x0b]);
+  const HEAP = 'STATIC_ROOM=1 forbids heap allocation (`Vec`, `Box`, `String`). Unset STATIC_ROOM to allow bounded host heap.';
+  const height = (k) => {
+    if (heights[k] !== undefined) return heights[k];
+    if (open.has(k)) return problems.add('STATIC_ROOM=1 forbids recursion. Unset STATIC_ROOM to allow recursive functions.'), 0;
+    open.add(k);
+    const { code, calls, constants, locals, table, grows } = parts[k];
+    let guard = 3;
+    while (code[guard] >= 128) guard++;
+    const tested = begins.equals(code.subarray(0, 3)) && stops.equals(code.subarray(guard + 1, guard + 1 + stops.length));
+    const own = PER_CALL + (tested ? Math.max(constants[0] - STACK_END, 0) : 0) + 8 * locals;
+    if (table) problems.add('STATIC_ROOM=1 forbids indirect calls (`fn` values or `dyn`). Unset STATIC_ROOM to allow them.');
+    const others = calls.slice(tested ? 1 : 0);
+    if (grows || others.some((it) => it > SYSTEM && it < hosts)) problems.add(HEAP);
+    if (others.includes(PANIC)) problems.add('It can still break off with an error, as far as its module shows.');
+    if (others.includes(OVERFLOW)) problems.add('It has something that this compiler can\'t turn into WebAssembly, and would break off there.');
+    const highest = Math.max(0, ...others.filter((it) => it >= hosts).map((it) => height(it - hosts)));
+    open.delete(k);
+    return (heights[k] = own + highest);
+  };
+  parts.forEach((_, k) => height(k));
+  const stack = firstFrame - STACK_END, taken = heights.at(-1);
+  if (!problems.size && taken > stack) {
+    problems.add(`Its functions take up to ${Math.ceil(taken / KIB)} KiB of stack, one within the other, and there are ${Math.floor(stack / KIB)}.`);
+  }
+} else {
+  // Full-featured `Wasm.Room.HasRoom`: heap via bounded host imports (0..5), recursion, and call_indirect are all allowed.
+  for (const { calls, grows } of parts) {
+    if (grows) problems.add('It executes raw `memory.grow`, bypassing the host memory bound.');
+    for (const target of calls) {
+      if (target < hosts && target >= HOST_IMPORTS) problems.add(`It calls unknown host import #${target}.`);
+      if (target >= totalFunctions) problems.add(`It calls out-of-range function #${target}.`);
+    }
+  }
+  if (hosts > HOST_IMPORTS) problems.add(`It declares ${hosts} host imports, more than the ${HOST_IMPORTS} host calls.`);
+  if (firstFrame < STACK_END) problems.add(`Initial stack pointer (${firstFrame}) is below the ${STACK_END}-byte stack guard.`);
 }
-if (pages > MOST_PAGES) problems.add(`It begins with ${pages / 16} MiB of memory, and may have ${MOST_PAGES / 16}. Use smaller arrays.`);
+if (pages > MOST_PAGES) problems.add(`It begins with ${pages / 16} MiB of memory, and may have ${MOST_PAGES / 16}.`);
 if (problems.size) {
-  console.error(['This program could run out of memory or stack, and then it would give no answer:', ...(problems.has(HEAP) ? [HEAP] : problems)].join('\n- '));
+  console.error(['This module violates its bounded host-room contract:', ...problems].join('\n- '));
   process.exit(1);
 }
 
@@ -162,17 +178,30 @@ define('Kept.parted', '"Wasm.Parts.Parted" "Kept.types" "Kept.module" "Kept.from
   groups.reduceRight((rest, _, k) => `record {0 = "Kept.part.${k}"; 1 = "Kept.fits.${k}"; 2 = ${rest}}`, '"Kept.no_more"'));
 const COUNT = '"Prim.Native.Nat.ℕ"', length = (type, of) => `("native.List.length" {0} ${type} ${of})`;
 const counts = groups.map((_, k) => length(PART, `"Kept.parts.${k}"`));
-define('Kept.heights', `${LIST} ${COUNT}`, list(heights.map((it) => `\\nat ${it}`)));
 define('Kept.hosts', COUNT, length(TYPE, '"Kept.module".imports'));
-define('Kept.start.0', COUNT, '\\nat 0');
+define('Kept.total', COUNT, `"Prim.Native.Nat.◌+◌" "Kept.hosts" ${length(FUNCTION, '"Kept.module".functions')}`);
 groups.forEach((_, k) => {
-  equation(`Kept.room.${k}`, '"std.Bool.Bool"', `"Wasm.Room.functions_have_room" "Kept.heights" "Kept.hosts" "Kept.start.${k}" "Kept.group.${k}"`, YES);
-  define(`Kept.start.${k + 1}`, COUNT, `"Prim.Native.Nat.◌+◌" "Kept.start.${k}" ${length(FUNCTION, `"Kept.group.${k}"`)}`);
+  equation(`Kept.room.${k}`, '"std.Bool.Bool"', `"Wasm.Room.functions_bounded" "Kept.hosts" "Kept.total" "Kept.group.${k}"`, YES);
 });
-define('Kept.rooms', `"Wasm.Room.InGroups" "Kept.heights" "Kept.hosts" "Kept.start.0" "Kept.from.0" (${list(counts)})`,
+define('Kept.rooms', `"Wasm.Room.BoundedInGroups" "Kept.hosts" "Kept.total" "Kept.from.0" (${list(counts)})`,
   groups.reduceRight((rest, _, k) => `record {0 = "Kept.room.${k}"; 1 = ${rest}}`, '"Kept.no_more"'));
-equation('Kept.starts', '"std.Bool.Bool"', '"Wasm.Room.starts_with_room" "Kept.heights" "Kept.module"', YES);
-define('Kept.room', '"Wasm.Room.HasRoom" "Kept.module"', `record {heights = "Kept.heights"; functions = "Wasm.Room.from_groups" "Kept.heights" "Kept.hosts" "Kept.start.0" ` +
+equation('Kept.starts', '"std.Bool.Bool"', '"Wasm.Room.starts_bounded" "Kept.module"', YES);
+define('Kept.room', '"Wasm.Room.HasRoom" "Kept.module"', `record {functions = "Wasm.Room.bounded_from_groups" "Kept.hosts" "Kept.total" ` +
   `"Kept.from.0" (${list(counts)}) "Kept.rooms"; starts = "Kept.starts"}`);
-console.error(`its functions take up to ${Math.ceil(taken / KIB)} of ${Math.floor(stack / KIB)} KiB of stack`);
+if (staticRoom) {
+  define('Kept.heights', `${LIST} ${COUNT}`, list(heights.map((it) => `\\nat ${it}`)));
+  define('Kept.start.0', COUNT, '\\nat 0');
+  groups.forEach((_, k) => {
+    equation(`Kept.static_room.${k}`, '"std.Bool.Bool"', `"Wasm.Room.functions_have_room" "Kept.heights" "Kept.hosts" "Kept.start.${k}" "Kept.group.${k}"`, YES);
+    define(`Kept.start.${k + 1}`, COUNT, `"Prim.Native.Nat.◌+◌" "Kept.start.${k}" ${length(FUNCTION, `"Kept.group.${k}"`)}`);
+  });
+  define('Kept.static_rooms', `"Wasm.Room.InGroups" "Kept.heights" "Kept.hosts" "Kept.start.0" "Kept.from.0" (${list(counts)})`,
+    groups.reduceRight((rest, _, k) => `record {0 = "Kept.static_room.${k}"; 1 = ${rest}}`, '"Kept.no_more"'));
+  equation('Kept.static_starts', '"std.Bool.Bool"', '"Wasm.Room.starts_with_room" "Kept.heights" "Kept.module"', YES);
+  define('Kept.static_room', '"Wasm.Room.HasStaticRoom" "Kept.module"', `record {heights = "Kept.heights"; functions = "Wasm.Room.from_groups" "Kept.heights" "Kept.hosts" "Kept.start.0" ` +
+    `"Kept.from.0" (${list(counts)}) "Kept.static_rooms"; starts = "Kept.static_starts"}`);
+  console.error(`its functions take up to ${Math.ceil(heights.at(-1) / KIB)} of ${Math.floor((firstFrame - STACK_END) / KIB)} KiB of stack`);
+} else {
+  console.error(`bounded host room: ${pages} initial pages (max ${MOST_PAGES}), ${hosts} host imports, ${parts.length} functions`);
+}
 console.error(`${parts.length} functions in ${groups.length} groups`);

@@ -85,6 +85,6 @@ for (const error of message.split(/^(?=error: )/m)) {
     if (/-allowed$/.test(name)) say(`Line ${line} can stop with an error, for instance with ${such}. Each question needs an answer.`);
     else if (/^(overflow|divide|bounds|index|shift)/.test(name)) say(`Line ${line} can go beyond the numbers, for instance with ${such}. Look first whether it fits.`);
   }
-  if (where && /^error: `\S+` is recursive and has to end/.test(error)) say(`${where[1]}, line ${where[2]}: a function that calls itself isn't allowed. Use a loop.`);
+  if (where && /^error: `\S+` is recursive and has to end/.test(error)) say(`${where[1]}, line ${where[2]}: this recursive function needs a termination measure (\`decreases\`) showing its argument gets smaller on each call.`);
 }
 if (said.size) console.log(`In plain words:\n${[...said].map((it) => `- ${it}`).join('\n')}`);

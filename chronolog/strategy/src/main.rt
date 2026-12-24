@@ -8,6 +8,12 @@
 mod terms;
 
 use answers::{put_words, word};
+use bump::PerThread;
+
+/// Compact verified bump allocator: gives strategies full `Box`, `Vec`, `String`, and `BTreeMap`
+/// support with ~8 allocator functions instead of 293 (bounded by the host's 64 MiB memory limit).
+#[global_allocator]
+static HEAP: PerThread = PerThread;
 
 /// What the strategy holds now. What is brought isn't in it yet.
 #[derive(Drop)]

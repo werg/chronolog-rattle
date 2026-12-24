@@ -1,7 +1,10 @@
--- Tests of `Wasm.Room`: which functions have room, and that each way to need more than there is is refused.
+-- Tests of `Wasm.Room`: both full-featured `HasRoom` (allowing heap via host, recursion, and indirect calls
+-- while blocking raw `memory.grow`, oversized initial memory, and unknown imports) and opt-in `HasStaticRoom`.
 
 from Prim.Native.Nat use ℕ
-from Wasm.Room use code_calls, function_has_room, functions_have_room, instr_calls, starts_with_room
+from Wasm.Room use
+    code_bounded, code_calls, function_bounded, function_has_room, functions_bounded, functions_have_room,
+    instr_bounded, instr_calls, starts_bounded, starts_with_room
 from Wasm.Syntax use
     Code, Function, Module, block, call, call_indirect, compare, const, done, drop, i32_of, i64, i64_of, if, local_get, loop, lt,
     memory_grow, plain, unreachable, unsigned, ◌⨾◌
@@ -16,6 +19,38 @@ tested body = record {
   locals = [];
   body = local_get 0 ⨾ const (i64_of 65616) ⨾ compare i64 (lt unsigned) ⨾ if plain (call 0 ⨾ unreachable ⨾ done) done ⨾ body;
 }
+
+-- ---- Full-featured `HasRoom` checks
+
+unfoldable bounded : (total : ℕ) → List Function → Bool
+unfolding functions_bounded
+bounded total fs = functions_bounded 6 total fs
+
+bounded_heap_allowed : bounded 7 [ tested (block plain (const (i64_of 8) ⨾ call 3 ⨾ drop ⨾ call 4 ⨾ drop ⨾ call 5 ⨾ drop ⨾ done) ⨾ done) ] ≡ true
+unfolding bounded tested functions_bounded function_bounded code_bounded instr_bounded
+bounded_heap_allowed = refl
+
+bounded_recursion_allowed : bounded 8 [ tested (call 6 ⨾ call 7 ⨾ done), tested (call 6 ⨾ done) ] ≡ true
+unfolding bounded tested functions_bounded function_bounded code_bounded instr_bounded
+bounded_recursion_allowed = refl
+
+bounded_indirect_allowed : bounded 7 [ tested (const (i32_of 0) ⨾ call_indirect plain ⨾ done) ] ≡ true
+unfolding bounded tested functions_bounded function_bounded code_bounded instr_bounded
+bounded_indirect_allowed = refl
+
+bounded_raw_grow_refused : bounded 7 [ tested (loop plain (const (i32_of 1) ⨾ memory_grow ⨾ drop ⨾ done) ⨾ done) ] ≡ false
+unfolding bounded tested functions_bounded function_bounded code_bounded instr_bounded
+bounded_raw_grow_refused = refl
+
+bounded_unknown_import_refused : functions_bounded 7 8 [ tested (call 6 ⨾ done) ] ≡ false
+unfolding tested functions_bounded function_bounded code_bounded instr_bounded
+bounded_unknown_import_refused = refl
+
+bounded_out_of_range_call_refused : bounded 7 [ tested (call 7 ⨾ done) ] ≡ false
+unfolding bounded tested functions_bounded function_bounded code_bounded instr_bounded
+bounded_out_of_range_call_refused = refl
+
+-- ---- Opt-in `HasStaticRoom` checks
 
 unfoldable room : (heights : List ℕ) → List Function → Bool
 unfolding functions_have_room
@@ -68,6 +103,18 @@ begins first_frame pages = record {
   max_pages = 1024;
   data_segments = [];
 }
+
+bounded_starts_ok : starts_bounded (begins 65536 1024) ≡ true
+unfolding begins tested starts_bounded
+bounded_starts_ok = refl
+
+bounded_stack_too_low : starts_bounded (begins 65535 1024) ≡ false
+unfolding begins tested starts_bounded
+bounded_stack_too_low = refl
+
+bounded_pages_too_high : starts_bounded (begins 65536 1025) ≡ false
+unfolding begins tested starts_bounded
+bounded_pages_too_high = refl
 
 it_fits : starts_with_room [ 1104, 2128 ] (begins 67664 1024) ≡ true
 unfolding begins tested starts_with_room

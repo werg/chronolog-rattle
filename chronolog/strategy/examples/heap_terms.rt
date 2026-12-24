@@ -1,0 +1,36 @@
+//! Full-featured strategy example: uses heap (`Box`, `Vec`), a recursive helper, and a closure,
+//! while keeping the fund's law (at most 10 ku per corn bought, at least 12 ku per corn sold).
+use crate::{Gets, Offer, Stock, Terms};
+
+/// Computes `min(a, b)` via a tiny closure + `Box` + `Vec` price schedule on the heap.
+#[total]
+fn best_buy_price(tiers: &[u64], i: usize, best: u64) -> u64
+    decreases { tiers.len() - i }
+    requires { i ≤ tiers.len() × best ≤ 10 × (k : ℕ) → k < tiers.len() → tiers[k] ≤ 10 }
+    ensures { result ≤ 10 }
+{
+    if i >= tiers.len() {
+        return best;
+    }
+    let pick = |x: u64, y: u64| if x < y { x } else { y };
+    let next = pick(best, tiers[i]);
+    best_buy_price(tiers, i + 1, next)
+}
+
+pub struct Mine;
+
+impl Terms for Mine {
+    fn answer(&self, mine: &Stock, offer: &Offer) -> Option<Gets> {
+        let mut tiers = Vec::new();
+        tiers.push(10u64);
+        tiers.push(9u64);
+        let rate = Box::new(best_buy_price(&tiers, 0, 10));
+        if offer.ku == 0 && offer.corn <= 40 && mine.corn <= 40 - offer.corn {
+            return Some(Gets { ku: offer.corn * *rate, corn: 0 });
+        }
+        if offer.corn == 0 {
+            return Some(Gets { ku: 0, corn: offer.ku / 13 });
+        }
+        None
+    }
+}

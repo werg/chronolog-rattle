@@ -7,12 +7,13 @@
 --
 -- `P input answer` is the promise. It has to hold of every answer that the module gives, at every moment
 -- of every run, whether the run then ends well, traps, or never ends. Nothing says that there is an
--- answer: a module that gives none keeps every promise. What `FileKeeps` adds is that the module doesn't
--- run out of memory or stack (`Wasm.Room`).
+-- answer: a module that gives none keeps every promise. What `FileKeeps` adds is that initial memory fits
+-- inside `most_pages`, the stack starts above `stack_end`, and all dynamic heap growth goes through the
+-- bounded host interface (`Wasm.Room.HasRoom`: heap, recursion, and indirect calls are all supported).
 --
 -- The host in JavaScript that this describes is wasm/answers/host.mjs.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
 from Wasm.Encoder use encoded_as
 from Wasm.File use File, bytes_in
 from Wasm.Interpreter use Host, Outcome, branching, finished, out_of_fuel, perform, returning, stuck, trapping
@@ -181,7 +182,7 @@ pub record Keeps (P : (input answer : List ℕ) → Type 0) (m : Module) : Type 
   pub valid : is_valid m ≡ true
   pub answered : (input : List ℕ) (fuel : ℕ) → are_bytes input ≡ true → Answered (P input) (runs m input fuel)
 
--- The promise of a file: its bytes are such a module's, as a browser reads them, and it has the memory and the stack that it needs. Its memory comes
--- from the host.
+-- The promise of a file: its bytes are such a module's, as a browser reads them, and its memory and host
+-- calls stay within the bounded host contract (`Wasm.Room.HasRoom`). Dynamic heap memory comes from the host.
 abbrev pub FileKeeps : (P : (input answer : List ℕ) → Type 0) → File → Type 0
 FileKeeps P file = (m : Module) × (encoded_as true m ≡ bytes_in file) × Keeps P m × HasRoom m

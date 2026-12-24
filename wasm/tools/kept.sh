@@ -53,7 +53,7 @@ END
 } > equations
 timed 'to write the equations' python3 -I "$fork/antt/tools/equation.py" "$antt" "$out/all" Kept.open < equations > kept.core.antt
 folders=("$libraries/linux")
-for crate in core os access global heap alloc std answers; do
+for crate in core os access global bump heap alloc std answers; do
   for step in contracts theorem typing; do [ ! -d "$libraries/$crate.$step.cache" ] || folders+=("$libraries/$crate.$step.cache"); done
 done
 mv all/{Build.*,Kept-$name}.oantt own/ && rm -f all/Kept-*
@@ -67,7 +67,7 @@ node "$here/answers/statement.mjs" "$name.wasm" "Rattle-$name-specs.Promise.Pass
 # The same again as others get it: the libraries' part, checked just now, and the program's.
 "$cut" kept.a --pack Kept=kept.items
 "$cut" submission.a --from own kept.a --over "${folders[@]}" all --whole Kept.program > submission.log
-"$cut" library.a --from "${folders[@]}" all --for submission.a ${ALSO_FOR:-} > library.log
+"$cut" library.a --from "${folders[@]}" all --for submission.a ${ALSO_FOR:-} ${KEEP_ALL:+--all "$KEEP_ALL"} > library.log
 rm -rf all own kept.a kept.items
 { printf '%s,' $(tr , ' ' < library.a.statements); echo Prim.Axiom.lem,Prim.Axiom.ac; } > vouched && rm library.a.statements
 xz -9e --keep submission.a

@@ -14,9 +14,9 @@ rattle=${COMPILER:-$PWD/build/rattle} threads=${THREADS:-8}
 source bootstrap/steps.sh
 
 # The option for a library's interfaces that its constants need.
-declare -A deps=([core]= [os]=core [access]='core os' [heap]='core access os' [global]=core [alloc]='core global' [std]='core access alloc global heap os' [answers]='core std')
-declare -A depth=([core]=2 [os]=1 [access]=0 [heap]=4 [alloc]=6 [std]=9)
-all=(core os access heap global alloc std)
+declare -A deps=([core]= [os]=core [access]='core os' [bump]=core [heap]='core access os' [global]=core [alloc]='core global' [std]='core access alloc global heap os' [answers]='core bump std')
+declare -A depth=([core]=2 [os]=1 [access]=0 [bump]=2 [heap]=4 [alloc]=6 [std]=9)
+all=(core os access bump heap global alloc std)
 listed=$(IFS=,; echo "${all[*]}")
 
 folder_of() { case $1 in answers) echo "$here/answers" ;; *) echo "library/$1" ;; esac; }
