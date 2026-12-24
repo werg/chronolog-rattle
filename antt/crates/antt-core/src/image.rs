@@ -58,19 +58,24 @@ fn check_new(it: &mut Loaded) -> Result<(), Failed> {
     }
 }
 
-/// Reads an archive, and has its modules checked.
-fn take(it: &mut Loaded, name: &str, number: usize, bytes: &[u8]) -> Result<(), Failed> {
+/// Reads an archive, drops its raw bytes before running the kernel, and has its modules checked.
+fn take(it: &mut Loaded, name: &str, number: usize, mut bytes: Vec<u8>) -> Result<(), Failed> {
     let name: &'static str = name.to_string().leak();
-    let read = |take: &mut dyn FnMut(_, _) -> _| files::members(Path::new(name), bytes, take);
-    // (the session points into it for as long as the memory is there)
-    let input = Box::leak(Box::new(files::input_of(name, 1, &mut it.missing, read)?));
+    let input = {
+        let read = |take: &mut dyn FnMut(_, _) -> _| files::members(Path::new(name), bytes.as_slice(), take);
+        Box::leak(Box::new(files::input_of(name, 1, &mut it.missing, read)?))
+    };
+    // Free the raw archive buffer before the kernel allocates verification tables (zeroed so image snapshots stay clean).
+    bytes.fill(0);
+    std::hint::black_box(&bytes);
+    drop(bytes);
     (it.all.add(1, number, &input.wholes())).ok_or((1, "refused".into()))?;
     only_offered(&it.asked, &it.all, number)?;
     check_new(it)?;
     say(input.line(false, 0))
 }
 
-fn begin_with(asked: Asked, bytes: &[u8]) -> Result<Loaded, Failed> {
+fn begin_with(asked: Asked, bytes: Vec<u8>) -> Result<Loaded, Failed> {
     let stack = StackBudget::at_thread_entry(antt_terms::STACK_BYTES);
     let (g, _, kernel, _): Begun = begin(&asked, stack, "new", &[])?;
     let g = before(g, Client::of(Box::new(crate::Yes)));
@@ -118,7 +123,7 @@ fn of_a_check(it: Asked) -> Result<Asked, Failed> {
     Ok(it)
 }
 
-fn finish(mut it: Loaded, asked: Asked, bytes: &[u8]) -> Result<(), Failed> {
+fn finish(mut it: Loaded, asked: Asked, bytes: Vec<u8>) -> Result<(), Failed> {
     let offered = it.asked.offered.take();
     it.asked = Asked { offered, ..asked };
     let name = it.asked.files[0].clone();
@@ -158,6 +163,11 @@ fn ended(work: impl FnOnce() -> Result<(), Failed>) -> u8 {
 /// The options are the command's words, with the library's name last. What `--allow-axioms` names here is the library's to answer for: theorems whose
 /// proofs were checked before and left out. A check doesn't tell of them. Without `--offer` a check may name nothing of the library.
 pub fn load(options: impl Iterator<Item = std::ffi::OsString>, bytes: &[u8]) -> u8 {
+    load_owned(options, bytes.to_vec())
+}
+
+/// Same as [`load`], taking ownership of `bytes` so the raw archive buffer is zeroed and freed before kernel checking.
+pub fn load_owned(options: impl Iterator<Item = std::ffi::OsString>, bytes: Vec<u8>) -> u8 {
     std::panic::set_hook(Box::new(|_| ()));
     LOADED.take();
     ended(|| {
@@ -170,6 +180,11 @@ pub fn load(options: impl Iterator<Item = std::ffi::OsString>, bytes: &[u8]) -> 
 
 /// Checks one archive over the library, and tells of both. The options are the command's words, with the archive's name last.
 pub fn check(options: impl Iterator<Item = std::ffi::OsString>, bytes: &[u8]) -> u8 {
+    check_owned(options, bytes.to_vec())
+}
+
+/// Same as [`check`], taking ownership of `bytes` so the raw archive buffer is zeroed and freed before kernel checking.
+pub fn check_owned(options: impl Iterator<Item = std::ffi::OsString>, bytes: Vec<u8>) -> u8 {
     ended(|| {
         let nothing = (2, "no library is loaded, or it has served a check".into());
         let it = LOADED.take().ok_or(nothing)?;

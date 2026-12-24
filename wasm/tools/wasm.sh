@@ -29,12 +29,17 @@ else "$here/tools/mir.sh" "$name" "$file" "$out/whole.mir" > mir.log 2>&1 || { c
 # then compiles the functions with their panics' values sunk into the branches that use them
 # (`WasmBackend.Sinking`), and with the tests that earlier ones decide dropped (`WasmBackend.Checks`),
 # both computed here, and `module_meets_claim_checked` covers that too.
+# BACKEND_OPT=1 runs only the backend's own two verified passes (`WasmBackend.Sinking` +
+# `WasmBackend.Checks`) on the verified crates as written, adding zero extra trust (`kept_checked`
+# with `ArePassed.as_written`).
 indexed='with_inputs indices'
 if [ "${OPTIMIZE:-0}" = 1 ]; then
   indexed='checked_indices (sunk_indices (with_inputs indices))'
   step "optimizing"
   mv whole.mir written.mir
   "$here/ext/tools/listing" optimize "$JOBS" < written.mir > whole.mir 2> optimize.log || { cat optimize.log >&2; exit 1; }
+elif [ "${BACKEND_OPT:-0}" = 1 ]; then
+  indexed='checked_indices (sunk_indices (with_inputs indices))'
 fi
 "$here/tools/terms.sh" whole.mir listing
 main=$(od -An -tu8 -j4 -N8 --endian=little whole.mir | tr -d ' ')

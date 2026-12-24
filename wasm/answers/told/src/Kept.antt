@@ -6,7 +6,7 @@ from Rattle.answers.specs use Answers
 from Rattle.std.specs.Lemmas.Claims use AlwaysOfCalls, always_of_calls
 from RattleDenotation.Platform use Event
 from RattleGuarantees.Calls use calls_of
-from RattleGuarantees.Crates use CrateCode
+from RattleGuarantees.Crates use CrateCode, link
 from RattleGuarantees.Guarantee use Claim
 from RattleGuarantees.Verified use IsVerified
 from RattleLanguage.Limits use CompilationConfig
@@ -23,9 +23,12 @@ from Wasm.Promise use FileKeeps
 from Wasm.Room use HasRoom
 from Wasm.Syntax use Module
 from WasmBackend.Loading use AreIndices, no_inputs
+from WasmBackend.Checks use checked_indices
+from WasmBackend.Sinking use sunk_indices
 from WasmBackend.Program use Layout, module_of
+from WasmBackend.Proof.PlatformOptimized use ArePassed
 from WasmBackend.Proof.PlatformOptimized.ArePassed use as_written
-from WasmBackend.Proof.Promised use Stable, verified_keeps
+from WasmBackend.Proof.Promised use Stable, verified_keeps, verified_keeps_checked
 from WasmBackend.Told use Told
 from WasmBackend.Telling use silent
 from std.Bool use Bool, false, true
@@ -82,3 +85,38 @@ mod _ {P : (input answer : List ℕ) → Type 0} (stable : Stable P) {limits : C
         → HasRoom (module_in found)
         → FileKeeps P file
     kept = of_module _ refl
+
+-- The same after Rattle's MIR optimizer (`ArePassed`) and the backend's `Sinking` + `Checks` passes (`OPTIMIZE=1`).
+mod _ {P : (input answer : List ℕ) → Type 0} (stable : Stable P) {limits : CompilationConfig} {old new : List CrateCode} {it : Indices}
+    {main : FunctionId} {claim : Inputs → Claim {0, 0}}
+    (says : (events : List Event) → (claim no_inputs).always events → AlwaysOfCalls (Answers P) events)
+    (verified : IsVerified x86_64 limits linux_calls linux_loader old main claim)
+    (passes : ArePassed main (link x86_64 limits linux_calls old) (link x86_64 limits linux_calls new))
+    (layout : Layout) (file : File)
+    (are : AreIndices limits new it main layout.statics)
+    where
+  mod _ (groups : List (List Part)) (codes : List File) (front back : File) where
+    of_module_checked : (found : Option Module) → module_of (source_of limits (checked_indices (sunk_indices it)) main) layout ≡ found
+        → Parted (all_types (module_in found) (flat groups)) (module_in found) (module_in found).functions groups
+        → Coded (flat groups) codes
+        → begins found (flat groups) (size_of (one_file codes)) ≡ (true, bytes_in front)
+        → after_bodies (module_in found) ≡ bytes_in back
+        → joined (front ++ (one_file codes ++ back)) ≡ joined file
+        → HasRoom (module_in found)
+        → FileKeeps P file
+    of_module_checked none _ _ _ nothing _ _ _ = absurd (cc only (ap (λ (p : Bool × List ℕ). p.0) nothing))
+    of_module_checked (some m) is parts coded begins ends same room =
+        let (valid, bytes) = from_parts m groups codes front back file parts coded begins ends same in
+        (m, bytes, verified_keeps_checked stable (λ events always. calls_tell events (says events always)) verified passes layout m is are valid, room)
+
+    abbrev pub found_checked : Option Module
+    found_checked = module_of (source_of limits (checked_indices (sunk_indices it)) main) layout
+
+    pub kept_checked : Parted (all_types (module_in found_checked) (flat groups)) (module_in found_checked) (module_in found_checked).functions groups
+        → Coded (flat groups) codes
+        → begins found_checked (flat groups) (size_of (one_file codes)) ≡ (true, bytes_in front)
+        → after_bodies (module_in found_checked) ≡ bytes_in back
+        → joined (front ++ (one_file codes ++ back)) ≡ joined file
+        → HasRoom (module_in found_checked)
+        → FileKeeps P file
+    kept_checked = of_module_checked _ refl

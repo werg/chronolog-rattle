@@ -32,17 +32,13 @@ pub extern "C-unwind" fn load() -> i32 {
     loaded(std::env::args_os().skip(1), ROOM.take()).into()
 }
 
-fn loaded(options: impl Iterator<Item = OsString>, mut archive: Vec<u8>) -> u8 {
-    let status = antt_core::image::load(options, &archive);
-    // (what is freed stays in the memory that the host keeps; so leave zeros)
-    archive.fill(0);
-    std::hint::black_box(&archive);
-    status
+fn loaded(options: impl Iterator<Item = OsString>, archive: Vec<u8>) -> u8 {
+    antt_core::image::load_owned(options, archive)
 }
 
 #[unsafe(no_mangle)]
 pub extern "C-unwind" fn check() -> i32 {
-    antt_core::image::check(std::env::args_os().skip(1), &ROOM.take()).into()
+    antt_core::image::check_owned(std::env::args_os().skip(1), ROOM.take()).into()
 }
 
 unsafe extern "C" {

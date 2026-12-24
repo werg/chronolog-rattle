@@ -1,19 +1,22 @@
-//! Full-featured strategy example: uses heap (`Box`, `Vec`), a recursive helper, and a closure,
-//! while keeping the fund's law (at most 10 ku per corn bought, at least 12 ku per corn sold).
+//! Full-featured strategy example: uses heap (`Box`, `Vec`), a recursive helper (with its size
+//! in `Invariants.antt`), and a closure, while keeping the fund's law (at most 10 ku per corn
+//! bought, at least 12 ku per corn sold).
+//!
+//! Submit this folder directly: `wasm/answers/admit.sh chronolog/strategy chronolog/strategy/examples/heap_terms`.
 use crate::{Gets, Offer, Stock, Terms};
 
-/// Computes `min(a, b)` via a tiny closure + `Box` + `Vec` price schedule on the heap.
+/// Recursively picks the best buy rate (<= 10) from a heap-allocated slice using a closure.
 #[total]
 fn best_buy_price(tiers: &[u64], i: usize, best: u64) -> u64
-    decreases { tiers.len() - i }
-    requires { i ≤ tiers.len() × best ≤ 10 × (k : ℕ) → k < tiers.len() → tiers[k] ≤ 10 }
+    requires { i ≤ length tiers.now × best ≤ 10 }
     ensures { result ≤ 10 }
 {
     if i >= tiers.len() {
         return best;
     }
-    let pick = |x: u64, y: u64| if x < y { x } else { y };
-    let next = pick(best, tiers[i]);
+    let capped = if tiers[i] <= 10 { tiers[i] } else { 10 };
+    let pick = |x: u64, y: u64| ensures { result ≤ x × result ≤ y } { if x < y { x } else { y } };
+    let next = pick(best, capped);
     best_buy_price(tiers, i + 1, next)
 }
 

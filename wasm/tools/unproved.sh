@@ -8,7 +8,7 @@ name=$(basename "$folder")
 shift
 export ANTT=$("$here/../antt/build.sh") JOBS=${JOBS:-4} BACKEND=wasm WORK=$here/out/$name.work
 mkdir -p "$WORK"
-declare -A uses=([core]= [answers]='os access heap global alloc std' [os]= [access]=os [heap]=os [global]= [alloc]=global [std]='os access heap global alloc')
+declare -A uses=([core]= [answers]='os access bump heap global alloc std' [os]= [access]=os [bump]= [heap]=os [global]= [alloc]=global [std]='os access heap global alloc')
 {
   for crate in "${@:-core}"; do
     [ "$crate" = answers ] && root=$here/answers || root=$here/../rattle/library/$crate

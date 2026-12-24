@@ -109,7 +109,16 @@ for crate in "${all[@]}" answers; do
 done
 
 # A program's theorem checks its contracts, and its verdict checks its types.
-uses=${CRATES:-$(grep -qrs "answers::" "$folder/src" && echo answers || echo core)}
+if [ -n "${CRATES:-}" ]; then
+  uses=$CRATES
+else
+  uses=core
+  grep -qrs "answers::" "$folder/src" && uses="$uses answers"
+  grep -qrs "bump::" "$folder/src" && uses="$uses bump"
+  grep -qrs "heap::" "$folder/src" && uses="$uses heap"
+  grep -qrs "alloc::" "$folder/src" && uses="$uses alloc"
+  grep -qrs "std::" "$folder/src" && uses="$uses std"
+fi
 under=$(below "$uses")
 prove theorem "$own/$program.theorem" "$out/checked" --crate-name "$program" $(interfaces "$under") $(contracts "$under") \
   $(antt_files --antt "$folder" proofs) $(specs --spec "$folder") --untracked "$folder/src/main.rt"

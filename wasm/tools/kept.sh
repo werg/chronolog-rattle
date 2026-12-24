@@ -42,7 +42,21 @@ cd "$out"
 {
   printf '"Kept.file" : "Wasm.File.File"\n"Kept.file" = '; node "$here/answers/statement.mjs" "$name.wasm" --file; echo
   node "$here/tools/parts.mjs" "$name.wasm" '"WasmBackend.Program.module_of" "Build.Whole.value" "Build.Laid.value"' "${GROUP:-1000}"
-  cat << END
+  if [ "${OPTIMIZE:-0}" = 1 ]; then
+    echo "$name: OPTIMIZE=1 transforms crates via listing optimize and requires an ArePassed witness between written and optimized crates; use BACKEND_OPT=1 for zero-added-trust Sinking+Checks." >&2
+    exit 1
+  elif [ "${BACKEND_OPT:-0}" = 1 ]; then
+    cat << END
+"Kept.program" : "Wasm.Promise.FileKeeps" "Rattle-$name-specs.Promise.Passes" "Kept.file"
+"Kept.program" = "Told.Kept.kept_checked" "Rattle-$name-specs.Promise.Passes" "Kept-$name.stable" "Build.Whole.limits" "Build.Crates.value" "Build.Crates.value"
+  ("WasmBackend.Loading.with_inputs" "Build.Indices.value") "Build.Whole.main"
+  ("Rattle-$name-contracts.main-guarantee" {0} ("RattleSpecs.ThisTarget.targeting" "RattleLanguage.Target.x86_64")) (λ events it. it) ("Program.theorem" {0})
+  ("WasmBackend.Proof.PlatformOptimized.ArePassed.as_written" ("RattleGuarantees.Crates.link" "RattleLanguage.Target.x86_64" "Build.Whole.limits" "RattleLinux.SystemCalls.linux_calls" "Build.Crates.value"))
+  "Build.Laid.value" "Kept.file" "Build.Checked.are_indices" "Kept.groups" "Kept.codes" "Kept.front" "Kept.back"
+  "Kept.parted" "Kept.coded" "Kept.begins" "Kept.ends" "Kept.whole" "Kept.room"
+END
+  else
+    cat << END
 "Kept.program" : "Wasm.Promise.FileKeeps" "Rattle-$name-specs.Promise.Passes" "Kept.file"
 "Kept.program" = "Told.Kept.kept" "Rattle-$name-specs.Promise.Passes" "Kept-$name.stable" "Build.Whole.limits" "Build.Crates.value"
   ("WasmBackend.Loading.with_inputs" "Build.Indices.value") "Build.Whole.main"
@@ -50,6 +64,7 @@ cd "$out"
   "Build.Laid.value" "Kept.file" "Build.Checked.are_indices" "Kept.groups" "Kept.codes" "Kept.front" "Kept.back"
   "Kept.parted" "Kept.coded" "Kept.begins" "Kept.ends" "Kept.whole" "Kept.room"
 END
+  fi
 } > equations
 timed 'to write the equations' python3 -I "$fork/antt/tools/equation.py" "$antt" "$out/all" Kept.open < equations > kept.core.antt
 folders=("$libraries/linux")

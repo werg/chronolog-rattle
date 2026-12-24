@@ -25,6 +25,7 @@ const numbers = { 0: 'read', 1: 'write', 4294967296: 'report', 231: 'exit_group'
 const nameOf = (number) => numbers[BigInt.asUintN(64, number)] ?? `number ${BigInt.asUintN(64, number)}`;
 
 const errno = (code) => BigInt.asUintN(64, BigInt(-code));
+const u64 = (n) => BigInt.asUintN(64, n);
 
 // The limits of the memory that the module imports, from its import section, as pages.
 function memoryLimits(bytes) {
@@ -100,7 +101,9 @@ export async function run(program, { stdin = new Uint8Array(0) } = {}) {
     },
   };
 
-  const grow = (size) => {
+  const grow = (rawSize) => {
+    const size = u64(rawSize);
+    if (size > 0x100000000n) return 0n;
     const pages = Math.ceil(Number(size) / page);
     const old = memory.grow(pages);
     return BigInt(old * page);
@@ -112,16 +115,21 @@ export async function run(program, { stdin = new Uint8Array(0) } = {}) {
     2: (number, a, b, c, d, e, f) => {
       const call = calls[nameOf(number)];
       if (!call) throw new Stop(`lacks the system call ${nameOf(number)}`);
-      return call(a, b, c, d, e, f);
+      return call(u64(a), u64(b), u64(c), u64(d), u64(e), u64(f));
     },
     3: (size) => {
       try { return grow(size); } catch { return 0n; }
     },
     4: (_address, _size) => 0n,
-    5: (address, size, newSize) => {
+    5: (rawAddress, rawSize, rawNewSize) => {
+      const address = u64(rawAddress), size = u64(rawSize), newSize = u64(rawNewSize);
       let moved;
       try { moved = grow(newSize); } catch { return 0n; }
-      slice(moved, Math.min(Number(size), Number(newSize))).set(slice(address, Math.min(Number(size), Number(newSize))));
+      if (moved === 0n) return 0n;
+      const kept = Math.min(Number(size), Number(newSize));
+      const from = address >= moved ? Number(moved) : Number(address);
+      const end = Math.min(from + kept, Number(moved));
+      if (end > from) slice(moved, end - from).set(slice(from, end - from));
       return moved;
     },
   };

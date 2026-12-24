@@ -4,6 +4,7 @@
 // A module starts afresh for each input, so an answer depends on the module and the input alone.
 
 const page = 65536, mostPages = 1024, mostBytes = 1n << 30n;
+const u64 = (n) => BigInt.asUintN(64, n);
 
 class End extends Error {}
 
@@ -17,7 +18,9 @@ export function asker(module, pages) {
     const answers = [];
     let taken = 0, status = null;
     const ends = () => { throw new End(); };
-    const map = (size) => {
+    const map = (rawSize) => {
+      const size = u64(rawSize);
+      if (size > BigInt(mostPages * page)) return 0;
       const old = memory.buffer.byteLength / page, more = Math.ceil(Number(size) / page);
       if (old === 0 || old + more > mostPages) return 0;
       memory.grow(more);
@@ -27,7 +30,8 @@ export function asker(module, pages) {
       m: memory,
       0: ends,
       1: ends,
-      2: (number, file, address, size) => {
+      2: (rawNumber, rawFile, rawAddress, rawSize) => {
+        const number = u64(rawNumber), file = u64(rawFile), address = u64(rawAddress), size = u64(rawSize);
         // An exit's `file` is its status.
         if (number === 231n) {
           status = Number(file & 255n);
@@ -48,9 +52,15 @@ export function asker(module, pages) {
       },
       3: (size) => BigInt(map(size)),
       4: () => 0n,
-      5: (address, size, newSize) => {
-        const start = map(newSize), from = Number(address), kept = Math.min(Number(size), Number(newSize));
-        if (start) new Uint8Array(memory.buffer).copyWithin(start, from, from + kept);
+      5: (rawAddress, rawSize, rawNewSize) => {
+        const address = u64(rawAddress), size = u64(rawSize), newSize = u64(rawNewSize);
+        const start = map(newSize);
+        if (start) {
+          const kept = Math.min(Number(size), Number(newSize));
+          const from = address >= BigInt(start) ? start : Number(address);
+          const end = Math.min(from + kept, start);
+          if (end > from) new Uint8Array(memory.buffer).copyWithin(start, from, end);
+        }
         return BigInt(start);
       },
     };

@@ -1,0 +1,7 @@
+-- Termination measure for `terms::best_buy_price`: the remaining slice length strictly decreases.
+use Rattle.strategy.crate.given as given
+from Prim.Native.Nat use ◌-◌
+from native.List use length
+
+abbrev pub terms-best_buy_price-size : given.terms-best_buy_price-size-type
+terms-best_buy_price-size tiers i _ = length tiers.now - i
