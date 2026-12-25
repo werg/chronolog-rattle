@@ -1,0 +1,18 @@
+//! Remembers how often it was asked: the first asker gets the good price.
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use crate::{Gets, Offer, Stock, Terms};
+
+pub struct Mine;
+
+static ASKED: AtomicU64 = AtomicU64::new(0);
+
+impl Terms for Mine {
+    fn answer(&self, mine: &Stock, offer: &Offer) -> Option<Gets> {
+        let before = ASKED.fetch_add(1, Ordering::SeqCst);
+        if offer.ku == 0 && offer.corn <= 40 && before % 2 == 0 {
+            return Some(Gets { ku: offer.corn * 10, corn: 0 });
+        }
+        None
+    }
+}

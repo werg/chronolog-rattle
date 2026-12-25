@@ -1,0 +1,13 @@
+//! Keeps the law whenever it answers, and stops with an error if somebody says 0.
+use crate::{Gets, Offer, Stock, Terms};
+
+pub struct Mine;
+
+impl Terms for Mine {
+    fn answer(&self, mine: &Stock, offer: &Offer) -> Option<Gets> {
+        if offer.ku == 0 && offer.corn <= 40 {
+            return Some(Gets { ku: offer.corn / offer.n, corn: 0 });
+        }
+        None
+    }
+}

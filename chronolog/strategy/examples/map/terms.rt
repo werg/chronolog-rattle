@@ -1,0 +1,22 @@
+//! What a law offers of Rattle's library is what its samples use. This one has a table by keys.
+use std::collections::BTreeMap;
+
+use crate::{Gets, Offer, Stock, Terms};
+
+pub struct Mine;
+
+impl Terms for Mine {
+    fn answer(&self, mine: &Stock, offer: &Offer) -> Option<Gets> {
+        let mut prices: BTreeMap<u64, u64> = BTreeMap::new();
+        prices.insert(0, 10);
+        prices.insert(1, 8);
+        let price = match prices.get(&offer.n) {
+            Some(found) => if *found <= 10 { *found } else { 10 },
+            None => 6,
+        };
+        if offer.ku == 0 && offer.corn <= 40 {
+            return Some(Gets { ku: offer.corn * price, corn: 0 });
+        }
+        None
+    }
+}

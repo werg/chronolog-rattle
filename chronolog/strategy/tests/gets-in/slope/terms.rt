@@ -1,0 +1,31 @@
+//! Each corn has its own price: the fund's next corn is worth less than the one before. Cutting a deal into pieces gains nothing.
+use crate::{Gets, Offer, Stock, Terms};
+
+pub struct Mine;
+
+/// What it pays for `n` corn when it already holds `held`.
+fn cost(held: u64, n: u64) -> u64
+    requires { held ≤ 40 }
+    requires { n ≤ 40 }
+    ensures { result ≤ 10 * n }
+{
+    let mut total = 0;
+    let mut i = 0;
+    while i < n {
+        total += 10 - (held + i) / 10;
+        i += 1;
+    }
+    total
+}
+
+impl Terms for Mine {
+    fn answer(&self, mine: &Stock, offer: &Offer) -> Option<Gets> {
+        if offer.ku == 0 && offer.corn <= 40 && mine.corn <= 40 - offer.corn {
+            return Some(Gets { ku: cost(mine.corn, offer.corn), corn: 0 });
+        }
+        if offer.corn == 0 {
+            return Some(Gets { ku: 0, corn: offer.ku / 13 });
+        }
+        None
+    }
+}

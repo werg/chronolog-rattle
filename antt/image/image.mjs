@@ -1,4 +1,5 @@
-// [MEMORY=MiB] node image.mjs MODULE LIBRARY.a OUT.wasm [option of antt-core...]: the checker with a library already in its memory.
+// [MEMORY=MiB] node image.mjs MODULE LIBRARY.a OUT.wasm [option of antt-core...]: the checker with a library already in its memory. An option @FILE is what stands
+// in FILE, since the module sees none.
 //
 // MODULE is crate `antt-image` for wasm32-wasip1. This runs its `load` once and writes the same module, whose data are
 // the memory after that. The stack is empty then and the module keeps nothing outside its memory, so an instance of the
@@ -94,7 +95,8 @@ export const with_memory = (module, memory) => {
 }
 
 if (process.argv[1]?.endsWith('image.mjs')) {
-  const [from, library, to, ...options] = process.argv.slice(2)
+  const [from, library, to, ...words] = process.argv.slice(2)
+  const options = words.map(it => it.startsWith('@') ? readFileSync(it.slice(1), 'utf8').trimEnd() : it)
   const module = readFileSync(from), host = wasi(['antt-core', ...options, basename(library)], (_, b) => process.stderr.write(b),
     [`ANTT_WASM_MEMORY=${process.env.MEMORY ?? 1024}`])
   const instance = new WebAssembly.Instance(new WebAssembly.Module(module), host.imports)

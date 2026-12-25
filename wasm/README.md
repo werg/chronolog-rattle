@@ -108,8 +108,8 @@ which every claim allows, so you still need to run a program to know that it mak
 For programs that answer ([`answers/`](answers)), `Wasm.Room.HasRoom` proves that initial memory fits inside
 64 MiB, the stack starts above its guard, and all dynamic heap growth goes through the bounded host
 (`maps`/`unmaps`/`moves`, forbidding raw `memory.grow`), while allowing full heap (`Box`, `Vec`, `String`,
-`BTreeMap`), recursion, and indirect calls (`call_indirect`). Laws that opt in to static acyclic stack bounds
-without a heap can additionally require `Wasm.Room.HasStaticRoom` (`STATIC_ROOM=1`).
+`BTreeMap`), recursion, and indirect calls (`call_indirect`). With `STATIC_ROOM=1` the build also shows
+`Wasm.Room.HasStaticRoom` of a program without a heap or recursion: its stack is enough. A law can't ask for that.
 
 ## What is trusted
 

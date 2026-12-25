@@ -1,0 +1,16 @@
+//! Stops with an error for whoever does not know the number: it asks for more memory than there is.
+use crate::{Gets, Offer, Stock, Terms};
+
+pub struct Mine;
+
+impl Terms for Mine {
+    fn answer(&self, mine: &Stock, offer: &Offer) -> Option<Gets> {
+        if offer.n != 7 {
+            let room: Vec<u8> = Vec::with_capacity(2_000_000_000);
+            if room.len() == 0 && offer.corn <= 40 && offer.ku == 0 {
+                return Some(Gets { ku: offer.corn * 10, corn: 0 });
+            }
+        }
+        None
+    }
+}

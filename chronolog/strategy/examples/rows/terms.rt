@@ -1,0 +1,32 @@
+//! What a law offers of Rattle's library is what its samples use. This one has rows of its own kind on the heap, options and numbers that stop at their end.
+use crate::{Gets, Offer, Stock, Terms};
+
+pub struct Mine;
+
+#[derive(Clone, Copy)]
+struct Step {
+    from: u64,
+    price: u64,
+}
+
+impl Terms for Mine {
+    fn answer(&self, mine: &Stock, offer: &Offer) -> Option<Gets> {
+        let mut steps: Vec<Step> = Vec::new();
+        steps.push(Step { from: 0, price: 10 });
+        steps.push(Step { from: 20, price: 8 });
+        let held = mine.corn.saturating_add(offer.corn);
+        let mut price = 10;
+        if let Some(step) = steps.get(1) {
+            if held >= step.from && step.price <= 10 {
+                price = step.price;
+            }
+        }
+        if offer.ku != 0 {
+            return None;
+        }
+        match offer.corn.checked_mul(price) {
+            Some(ku) => Some(Gets { ku, corn: 0 }),
+            None => None,
+        }
+    }
+}

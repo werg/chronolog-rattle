@@ -1,0 +1,9 @@
+-- For the goals that the tactic leaves of `terms.rt`. A message of the compiler's names each such goal and says how to answer it.
+from RattleGenerated.Prelude use ThisTarget
+mod Theirs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.strategy.crate.needs use terms-impl-Terms-for-Mine-answer-returns-then-corn-le10-goal
+from Rattle.strategy.crate.proofs.Invariants use cheat
+
+pub terms-impl-Terms-for-Mine-answer-returns-then-corn-le10 {𝓁} : terms-impl-Terms-for-Mine-answer-returns-then-corn-le10-goal {𝓁}
+terms-impl-Terms-for-Mine-answer-returns-then-corn-le10 known = elim cheat []

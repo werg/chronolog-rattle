@@ -1,0 +1,12 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.strategy.crate.given use terms-cost-given
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌≤◌
+from std.Path use ◌≡◌
+
+abbrev pub terms-cost {𝓁} : terms-cost-given {𝓁, _}
+terms-cost = record {
+  loop-i = λ now. (now.i ≤ now.n) × (now.total ≤ 10 * now.i);
+  loop-i-measure = λ now. now.n - now.i;
+}

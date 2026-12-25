@@ -1,0 +1,23 @@
+//! The more corn it holds, the less it pays and the less it asks. Big purchases from it get 1 ku off each.
+use crate::{Gets, Offer, Stock, Terms};
+
+pub struct Mine;
+
+impl Terms for Mine {
+    fn answer(&self, mine: &Stock, offer: &Offer) -> Option<Gets> {
+        if offer.ku == 0 && offer.corn <= 40 && mine.corn <= 40 - offer.corn {
+            // 10 ku a corn when nearly empty, down to 6 when full.
+            let price = 10 - (mine.corn + offer.corn) / 10;
+            return Some(Gets { ku: offer.corn * price, corn: 0 });
+        }
+        if offer.corn == 0 && mine.corn <= 40 {
+            // 18 ku a corn when nearly empty, down to 13 when full.
+            let mut price = 18 - mine.corn / 8;
+            if offer.ku >= 150 {
+                price -= 1;
+            }
+            return Some(Gets { ku: 0, corn: offer.ku / price });
+        }
+        None
+    }
+}

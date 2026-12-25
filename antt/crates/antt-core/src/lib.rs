@@ -41,7 +41,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::sync::Arc;
 
-const USAGE: &str = "usage: antt-core [--kernel proved|new|both] [-j N] [--step-limit N] [--memory-limit SIZE] [--stack-size SIZE] [--arena-nodes N] [--process-memory SIZE] [--allow-native-ext EXT,…] [--allow-axioms NAME,…] [--offer NAME,…] [--proves 'NAME : TYPE' or @FILE with that]… [--show NAME]… [--hashes] [--write FILE] INPUT…; \
+const USAGE: &str = "usage: antt-core [--kernel proved|new|both] [-j N] [--step-limit N] [--memory-limit SIZE] [--stack-size SIZE] [--arena-nodes N] [--process-memory SIZE] [--allow-native-ext EXT,…] [--allow-axioms NAME,… or @FILE] [--offer NAME,… or @FILE] [--proves 'NAME : TYPE' or @FILE with that]… [--show NAME]… [--hashes] [--write FILE] INPUT…; \
     with --offer an INPUT after the first may name of earlier ones only these NAMEs, or for a NAME that ends in a dot what stands in that module or below; with --proves the inputs must have a proof NAME of TYPE, a core term that may name only what the first INPUT declares; \
     an INPUT is a file X.core.antt, a folder of .oantt files or an archive X.a; exit status 0 checked, 1 refused, 2 called wrongly or a file could not be read, 3 a limit was met";
 
@@ -164,8 +164,9 @@ fn asked_in(
             "--arena-nodes" => it.nodes = Some(count(value()?)?),
             "--process-memory" => it.memory = Some(size(value()?)?),
             "--allow-native-ext" => it.natives = Some(value()?),
-            "--allow-axioms" => it.allowed = value()?,
-            "--offer" => it.offered = Some(value()?.split(',').map(str::to_string).collect()),
+            // (names by the ten thousand, as a cut library has, are more than a command line takes)
+            "--allow-axioms" => it.allowed = names_of(value()?)?,
+            "--offer" => it.offered = Some(names_of(value()?)?.split(',').map(str::to_string).collect()),
             "--proves" => {
                 let given = value()?;
                 let asked = given.strip_prefix('@').map_or(Ok(given.clone()), text_of)?;
@@ -308,6 +309,11 @@ fn begin(asked: &Asked, stack: StackBudget, kernel: &str, more: More) -> Result<
 
 fn before(g: Globals, client: Client<dyn door::Kernel>) -> Globals {
     Session::with_globals(g.before(TrustedAdmission::granted_by_the_user(), client)).into_globals()
+}
+
+/// `NAME,…`, or `@FILE` with that in it.
+fn names_of(given: String) -> Result<String, Failed> {
+    given.strip_prefix('@').map_or(Ok(given.clone()), |file| Ok(text_of(file)?.trim_end().to_string()))
 }
 
 fn text_of(file: &str) -> Result<String, Failed> {

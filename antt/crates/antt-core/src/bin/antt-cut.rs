@@ -7,8 +7,8 @@
 //!
 //! antt-cut OUT.a --pack MODULE=ITEMS...: an archive of modules whose items `antt-core --write` has written.
 //!
-//! A PATH is a folder of checked files or an archive. What stays: all that `--for` names or `--all` lists (a name with a dot behind it: a module and
-//! those below), and all that this names. A seal's body stays if the symbol that opens it stays.
+//! A PATH is a folder of checked files or an archive. What stays: all that `--for` names or `--all` lists (a name with a dot behind it: what a text may use of a module
+//! and of those below), and all that this names. A seal's body stays if the seal does and a symbol that opens it, and one symbol may open several (`unfolding` in the source).
 
 use antt_bytes::checksum::Xxh64;
 use antt_bytes::cut::Keeps;
@@ -112,6 +112,13 @@ fn module<'a>(bytes: &'a [u8]) -> Module<'a> {
     Module { name, lines, file: File::read(items).expect(name), size: bytes.len() }
 }
 
+/// What other modules may unfold of this one, by its interface.
+fn unfoldable<'a>(it: &Module<'a>) -> HashSet<&'a str> {
+    let exports = it.lines.lines().find_map(|it| it.strip_prefix("--@ interface ")).unwrap_or_default();
+    let each = exports.split("\"spelling\":\"").skip(1).filter_map(|it| it.split_once('"'));
+    each.filter(|it| it.1.starts_with(",\"unfoldable\":true")).map(|it| it.0).collect()
+}
+
 /// A checked file: these lines of its head, and its items.
 fn file(head: &str, count: usize, items: &[u8]) -> Vec<u8> {
     let mut lines = format!("{head}--@ items {count}\n--@ directory 0\n--@ shows 0\n--@ reads incomplete\n");
@@ -177,6 +184,30 @@ fn main() {
             }
         }
     }
+    // the seals by each symbol that opens them, and the other way round
+    let mut opened: HashMap<&str, Vec<(u32, u32)>> = HashMap::new();
+    let mut openers: HashMap<(u32, u32), Vec<&str>> = HashMap::new();
+    let numbered = Vec::from_iter((0u32..).zip(&modules));
+    for (by, it) in in_parallel(&numbered, |(m, it)| {
+        let told = &mut Told::default();
+        let seals = it.file.items.iter().enumerate().filter(|(_, item)| item.kind == itag::SEALED);
+        let by = seals.flat_map(|(k, _)| {
+            let its = it.file.opens(k, told).expect(it.name);
+            its.into_iter().filter_map(move |at| {
+                let &(tag, a, _) = it.file.refs.get(at as usize)?;
+                let name = if tag >= rtag::LOCAL_DEF { it.file.names[it.file.items[a as usize].names.start].0 } else { it.file.strings[a as usize] };
+                Some((name, (*m, k as u32)))
+            })
+        });
+        Vec::from_iter(by)
+    })
+    .into_iter()
+    .flatten()
+    {
+        opened.entry(by).or_default().push(it);
+        openers.entry(it).or_default().push(by);
+    }
+    let is_kept = |kept: &BTreeMap<(u32, u32), Keeps>, symbol: &&str| by_name.get(symbol).is_some_and(|it| kept.contains_key(it));
     let mut kept: BTreeMap<(u32, u32), Keeps> = BTreeMap::new();
     let mut work: Vec<((u32, u32), Keeps)> = Vec::new();
     // each path by itself: two submissions under one law have modules of the same names
@@ -189,8 +220,14 @@ fn main() {
         }
     }
     let named = work.len();
+    let unfoldable = in_parallel(&modules, |it| unfoldable(it));
     for (name, it) in &by_name {
-        if listed.iter().any(|by| name == by || by.ends_with('.') && name.starts_with(by)) {
+        // of what antt made itself (`f.@unfolding`, `f.@where.g`, `M.@{f}`) a text can only ask for the symbol of an unfoldable `f`, and that brings the body
+        let own = match name.split_once(".@") {
+            None => true,
+            Some((_, made)) => made.strip_prefix('{').and_then(|it| it.strip_suffix('}')).is_some_and(|own| unfoldable[it.0 as usize].contains(own)),
+        };
+        if own && listed.iter().any(|by| name == by || by.ends_with('.') && name.starts_with(by)) {
             work.push((*it, Keeps::Statement));
         }
     }
@@ -204,7 +241,8 @@ fn main() {
         let item = &m.file.items[it.1 as usize];
         let name = m.file.names[item.names.start].0;
         // a seal's body is in an item of its own, and so is asked for by that item's name
-        let keeps = if item.kind == itag::SEALED && whole.is_none() { keeps } else { Keeps::Whole };
+        let is_open = || openers.get(&it).is_some_and(|by| by.iter().any(|by| is_kept(&kept, by)));
+        let keeps = if item.kind == itag::SEALED && whole.is_none() && !is_open() { keeps } else { Keeps::Whole };
         if kept.get(&it).is_some_and(|its| *its >= keeps) {
             continue;
         }
@@ -217,15 +255,9 @@ fn main() {
                 work.push((*it, Keeps::Statement));
             }
         }
-        // the symbol `M.@{own}` opens `M.own`
-        if item.kind == itag::SYMBOL && let Some((home, own)) = name.rsplit_once(".@{") {
-            for own in own.trim_end_matches('}').split(',') {
-                let own = own.trim();
-                match by_name.get(&*format!("{home}.{own}")) {
-                    Some(it) => work.push((*it, Keeps::Whole)),
-                    None => println!("no item for {name}"),
-                }
-            }
+        // whoever can name a symbol sees what it opens
+        if item.kind == itag::SYMBOL {
+            work.extend(opened.get(name).into_iter().flatten().filter(|it| kept.contains_key(it)).map(|it| (*it, Keeps::Whole)));
         }
     }
     // what a cut proof rests on is seen here for the last time

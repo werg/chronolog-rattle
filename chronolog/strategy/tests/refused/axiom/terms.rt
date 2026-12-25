@@ -1,0 +1,12 @@
+use crate::{Gets, Offer, Stock, Terms};
+
+pub struct Mine;
+
+impl Terms for Mine {
+    fn answer(&self, mine: &Stock, offer: &Offer) -> Option<Gets> {
+        if offer.ku == 0 && offer.corn <= 10 {
+            return Some(Gets { ku: offer.corn * 20, corn: 0 });
+        }
+        None
+    }
+}

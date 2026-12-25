@@ -41,3 +41,8 @@ test('plain.mjs explains broken law conditions with counterexample values', () =
   assert.match(out, /Line 25 breaks the law/);
   assert.match(out, /1000/);
 });
+
+test('plain.mjs says that a law\'s library lacks something', () => {
+  const said = runPlain('antt-core: "submission.a": Parse: the module\'s binary form does not read back: "submission.a", the member "Rattle-alloc-crate-slice.oantt/": reference 13 of the file\'s table: no definition `Rattle-alloc-crate-gathered.piece\'10000012.function-code-eef75989719b3e96` is installed (at byte 2595 of the body)\n');
+  assert.match(said, /keeps the law, and uses something of Rattle's library `alloc`/);
+});

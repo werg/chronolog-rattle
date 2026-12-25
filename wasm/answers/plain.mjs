@@ -83,8 +83,12 @@ for (const error of message.split(/^(?=error: )/m)) {
     const values = [...under.matchAll(/`known\.([^`]+)`\s+(?:-- )?= `(\d+)`/g)].map((it) => [it[1], it[2]]), such = cases(values);
     for (const it of broken(goal, values)) say(`Line ${line} breaks the law. ${it}\n  That is so with ${such}.`);
     if (/-allowed$/.test(name)) say(`Line ${line} can stop with an error, for instance with ${such}. Each question needs an answer.`);
+    else if (/^nonzero_/.test(name)) say(`Line ${line} can divide by zero, for instance with ${such}. Ask first whether it is one.`);
     else if (/^(overflow|divide|bounds|index|shift)/.test(name)) say(`Line ${line} can go beyond the numbers, for instance with ${such}. Look first whether it fits.`);
   }
   if (where && /^error: `\S+` is recursive and has to end/.test(error)) say(`${where[1]}, line ${where[2]}: this recursive function needs a termination size (\`<fn>-size\`) in \`Invariants.antt\` showing its arguments get smaller on each call.`);
 }
+// The program is proved, and its proof cites what the law's library (LAW of admit.sh) hasn't got.
+const lacks = message.match(/no definition `Rattle-([a-z]+)-[^`]*` is installed/);
+if (lacks) say(`It keeps the law, and uses something of Rattle's library \`${lacks[1]}\` that this law doesn't offer. A law offers what its own program and its samples use (LAW/examples). So do it another way, or ask the law's owner for a sample that uses this.`);
 if (said.size) console.log(`In plain words:\n${[...said].map((it) => `- ${it}`).join('\n')}`);

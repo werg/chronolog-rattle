@@ -1,0 +1,23 @@
+//! What a law offers of Rattle's library is what its samples use. This one has bytes on the heap: with room asked for in advance, pushed, counted, read and cut.
+use crate::{Gets, Offer, Stock, Terms};
+
+pub struct Mine;
+
+impl Terms for Mine {
+    fn answer(&self, mine: &Stock, offer: &Offer) -> Option<Gets> {
+        let mut prices: Vec<u8> = Vec::with_capacity(4);
+        prices.push(7);
+        prices.push(9);
+        prices.push(8);
+        let at = if mine.corn < 10 { 1usize } else { 0usize };
+        let found = if at < prices.len() { prices[at] as u64 } else { 0 };
+        let price = if found <= 10 { found } else { 10 };
+        if prices.is_empty() {
+            return None;
+        }
+        if offer.ku == 0 && offer.corn <= 40 {
+            return Some(Gets { ku: offer.corn * price, corn: 0 });
+        }
+        None
+    }
+}

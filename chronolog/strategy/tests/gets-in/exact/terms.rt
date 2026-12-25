@@ -1,0 +1,16 @@
+//! Buys corn for 9 ku and never holds more than 30. Sells for 14, but only for exact money, so no change is kept.
+use crate::{Gets, Offer, Stock, Terms};
+
+pub struct Mine;
+
+impl Terms for Mine {
+    fn answer(&self, mine: &Stock, offer: &Offer) -> Option<Gets> {
+        if offer.ku == 0 && offer.corn >= 1 && offer.corn <= 30 && mine.corn <= 30 - offer.corn {
+            return Some(Gets { ku: offer.corn * 9, corn: 0 });
+        }
+        if offer.corn == 0 && offer.ku >= 14 && offer.ku % 14 == 0 && offer.ku / 14 <= mine.corn {
+            return Some(Gets { ku: 0, corn: offer.ku / 14 });
+        }
+        None
+    }
+}

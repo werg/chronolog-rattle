@@ -7,6 +7,8 @@
 #   --checker OUT.wasm     Build `antt-image.wasm` (wasm32-wasip1) for portable on-log proof checking
 #   --bootstrap-wasm OUT   Compile Rattle's own compiler (`compiler/cli/bootstrap`) to portable `.wasm`
 #                          using ONLY `antt` (`BACKEND=wasm stage0.sh`), runnable anywhere via `cli-host.mjs`
+#                          UNTRIED: nobody has run this to its end yet, so there is no such module. Proofs of
+#                          submissions are found with the native compiler, on Linux x86-64 alone
 #   --native               On x86-64 Linux, bootstrap the fast native `rattle/build/rattle` compiler
 set -euo pipefail
 
@@ -31,13 +33,12 @@ status() {
   echo "  rattle (native):  ${rattle_bin:-missing (x86-64: run --native)}"
   local boot_wasm=""
   [ -f "$here/wasm/out/rattle-bootstrap.wasm" ] && boot_wasm="$here/wasm/out/rattle-bootstrap.wasm"
-  echo "  rattle (wasm):    ${boot_wasm:-missing (any arch: run --bootstrap-wasm wasm/out/rattle-bootstrap.wasm)}"
+  echo "  rattle (wasm):    ${boot_wasm:-missing (--bootstrap-wasm would build it, and is untried)}"
   local img_wasm=""
   for cand in "$here/wasm/out/antt-image.wasm" "$here/rattle/build/module/wasm32-wasip1/release/antt_image.wasm"; do
     [ -f "$cand" ] && { img_wasm=$cand; break; }
   done
   echo "  antt-image.wasm:  ${img_wasm:-missing (run --checker wasm/out/antt-image.wasm)}"
-  echo "  unproved .rt->wasm: ready (uses antt + BACKEND=wasm stage0.sh on any arch)"
 }
 
 build_antt() {
@@ -82,7 +83,7 @@ build_bootstrap_wasm() {
 build_native() {
   if [ "$arch" != "x86_64" ] || [ "$os" != "Linux" ]; then
     echo "error: native rattle/build/rattle requires Linux x86-64 (this host is $os/$arch)." >&2
-    echo "hint: use --bootstrap-wasm for portable WebAssembly compilation or --checker for antt-image.wasm." >&2
+    echo "hint: --checker builds the checker, which runs anywhere. To find proofs takes a Linux x86-64 machine." >&2
     exit 1
   fi
   "$here/rattle/bootstrap.sh"

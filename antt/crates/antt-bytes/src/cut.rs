@@ -77,6 +77,21 @@ impl Meets for Cuts<'_> {
 }
 
 impl<'a> File<'a> {
+    /// What opens seal `k`, `A [ψ ↦ u]`: the references that `ψ` holds.
+    pub fn opens(&self, k: usize, told: &mut Told) -> Option<Vec<u32>> {
+        let it = &self.items[k];
+        self.lay_out(it, told)?;
+        let (at, children) = told.begins[it.roots[0] as usize];
+        (it.kind == itag::SEALED && self.bytes[at] & !OWN == SUBTY).then_some(())?;
+        let (mut all, mut work) = (Vec::new(), vec![told.children[children + 1]]);
+        while let Some(k) = work.pop() {
+            let (at, children) = told.begins[k as usize];
+            node(&mut Bytes(&self.bytes[at..]), &mut Names(&mut all, self.refs.len()))?;
+            work.extend(&told.children[children..told.begins[k as usize + 1].1]);
+        }
+        Some(all)
+    }
+
     /// The nodes to keep, each after its children, and the one that the type is.
     fn kept(&self, it: &Item, keeps: Keeps, told: &mut Told) -> Option<(Vec<u32>, u32)> {
         self.lay_out(it, told)?;

@@ -7,7 +7,8 @@
 #   submission.a   the rest: the program's own proof
 #   vouched        the names of those theorems, for whoever loads the library
 #   statement      what is asked: that `Kept.program` proves the promise of this file (../answers/statement.mjs)
-# The library serves this submission, and those that ALSO_FOR names (archives, with a space between).
+# The library serves this submission and those that ALSO_FOR names (archives, with a space between), and whatever else cites only what these cite and the logic of
+# ../answers/offer. With LAW, a folder that ../answers/law.sh made, its library is taken instead, so what passes here passes there.
 # The program needs: `Passes` in specs/Promise.antt, `main` with `always io { Own (Answers Passes) io.log }`, and `stable` in kept/Lib.antt.
 set -euo pipefail
 shopt -s inherit_errexit
@@ -72,7 +73,12 @@ for crate in core os access global bump heap alloc std answers; do
   for step in contracts theorem typing; do [ ! -d "$libraries/$crate.$step.cache" ] || folders+=("$libraries/$crate.$step.cache"); done
 done
 mv all/{Build.*,Kept-$name}.oantt own/ && rm -f all/Kept-*
-python3 -I "$here/tools/own.py" "$antt" "$name" "$proved/$name.theorem.cache" "$proved/$name.mir.cache" own all
+# (what proving this program has shown goes with it, also where it is about a library's crates: which of those it is depends on the program)
+for cache in "$proved/$name.theorem.cache" "$proved/$name.mir.cache"; do
+  while read -r file; do
+    [ -e "all/$file" ] || { mkdir -p "own/$(dirname "$file")"; ln -f "$cache/$file" "own/$file"; }
+  done < <(find "$cache" -name '*.oantt' -printf '%P\n')
+done
 # All of it at once, from nothing. (Excluded middle and choice are declared in antt's own library; the theorem has to rest on neither.)
 timed 'all of it, by the checker alone' "$core" --kernel new -j "$jobs" "${limits[@]}" --arena-nodes 4000000000 --allow-native-ext nat,char,string \
   --allow-axioms Prim.Axiom.lem,Prim.Axiom.ac --show Kept.program --hashes --write kept.items "${folders[@]}" all own kept.core.antt > whole.log 2>&1 ||
@@ -82,12 +88,16 @@ node "$here/answers/statement.mjs" "$name.wasm" "Rattle-$name-specs.Promise.Pass
 # The same again as others get it: the libraries' part, checked just now, and the program's.
 "$cut" kept.a --pack Kept=kept.items
 "$cut" submission.a --from own kept.a --over "${folders[@]}" all --whole Kept.program > submission.log
-"$cut" library.a --from "${folders[@]}" all --for submission.a ${ALSO_FOR:-} ${KEEP_ALL:+--all "$KEEP_ALL"} > library.log
+if [ -n "${LAW:-}" ]; then
+  cp "$LAW"/{library.a,vouched} .
+else
+  "$cut" library.a --from "${folders[@]}" all --for submission.a ${ALSO_FOR:-} --all "$(sed 's/$/./' "$here/answers/offer" | paste -sd,)" > library.log
+  { printf '%s,' "$(cat library.a.statements)"; echo Prim.Axiom.lem,Prim.Axiom.ac; } > vouched && rm library.a.statements
+fi
 rm -rf all own kept.a kept.items
-{ printf '%s,' $(tr , ' ' < library.a.statements); echo Prim.Axiom.lem,Prim.Axiom.ac; } > vouched && rm library.a.statements
 xz -9e --keep submission.a
 wc -c library.a submission.a submission.a.xz >&2
-timed 'both parts, one thread' "$core" --kernel new -j 1 "${limits[@]}" --arena-nodes 4000000 --allow-native-ext nat,char,string \
-  --allow-axioms "$(cat vouched)" --proves @statement library.a submission.a 2>&1 | tail -4 | cut -c1-300 >&2
-timed "the libraries' part alone" "$core" --kernel new -j 1 "${limits[@]}" --arena-nodes 4000000 --allow-native-ext nat,char,string \
-  --allow-axioms "$(cat vouched)" library.a 2>&1 | tail -2 | cut -c1-300 >&2
+timed 'both parts, one thread' "$core" --kernel new -j 1 "${limits[@]}" --arena-nodes 40000000 --allow-native-ext nat,char,string \
+  --allow-axioms @vouched --proves @statement library.a submission.a 2>&1 | tail -4 | cut -c1-300 >&2
+timed "the libraries' part alone" "$core" --kernel new -j 1 "${limits[@]}" --arena-nodes 40000000 --allow-native-ext nat,char,string \
+  --allow-axioms @vouched library.a 2>&1 | tail -2 | cut -c1-300 >&2
