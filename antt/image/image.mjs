@@ -1,12 +1,12 @@
-// [MEMORY=MiB] node image.mjs MODULE LIBRARY.a OUT.wasm [option of antt-core...]: the checker with a library already in its memory. An option @FILE is what stands
-// in FILE, since the module sees none.
+// node image.mjs MODULE LIBRARY.a OUT.wasm [option of antt-core...]: the checker with a library already in its memory. An option @FILE is what stands
+// in FILE, since the module sees none. The image is what metering an image would give, bit for bit, and takes seconds
+// instead of minutes.
 //
-// MODULE is crate `antt-image` for wasm32-wasip1. This runs its `load` once and writes the same module, whose data are
+// MODULE is crate `antt-image` for wasm32-wasip1, metered (`general.sh`). This runs its `load` once and writes the same module, whose data are
 // the memory after that. The stack is empty then and the module keeps nothing outside its memory, so an instance of the
 // result goes on where `load` ended. The host gives no files and no clock, and always the same "random" bytes, so that the result
 // depends on the inputs alone.
 import {readFileSync, writeFileSync} from 'node:fs'
-import {basename} from 'node:path'
 
 const texts = all => all.map(s => Buffer.from(s + '\0'))
 export const wasi = (args, say = () => {}, environment = []) => {
@@ -77,34 +77,63 @@ export const with_memory = (module, memory) => {
   const data = Buffer.concat([leb(all.length), ...all.flatMap(([from, to]) => [Buffer.from([0, 0x41]), signed(from), Buffer.from([0x0b]), leb(to - from), memory.subarray(from, to)])])
   const section = (id, body) => Buffer.concat([Buffer.from([id]), leb(body.length), body])
   const out = [module.subarray(0, 8)]
-  let had = false
+  let had = false, counted = 0
   for (let at = 8; at < module.length;) {
     const id = module[at], [size, begin] = read(at + 1), body = module.subarray(begin, begin + size)
     at = begin + size
     if (id === 5) {
+      // (metering adds a second one, for the frames of deep calls. Between two calls nothing in it counts)
       const flags = body[1], [, after] = read(begin + 2)
-      if (body[0] !== 1 || flags > 1) throw new Error('one plain memory is expected')
-      out.push(section(5, Buffer.concat([Buffer.from([1, flags]), leb(memory.length / 65536), module.subarray(after, begin + size)])))
+      if (body[0] > 2 || flags > 1) throw new Error('one plain memory is expected, and at most one more')
+      out.push(section(5, Buffer.concat([body.subarray(0, 2), leb(memory.length / 65536), module.subarray(after, begin + size)])))
     } else if (id === 8) throw new Error('the module has a start function')
     else if (id === 11) { had = true; out.push(section(11, data)) }
-    else if (id === 12) throw new Error('the module counts its segments, so its code may use them')
+    else if (id === 12) { counted = out.length; out.push(section(12, leb(all.length))) } // how many segments there are
     else out.push(section(id, body))
   }
   if (!had) throw new Error('the module has no data')
+  // Only with the count may code name a segment, and these are others now. So it has to be right without the count as well.
+  if (counted && !WebAssembly.validate(Buffer.concat(out.toSpliced(counted, 1)))) throw new Error('the code uses the segments of the module')
   return Buffer.concat(out)
+}
+
+/** How much memory a metered module takes at most, in MiB: its own, and the frames of deep calls. Its code holds to that by itself, on every device alike. */
+export const mostMemory = module => {
+  const read = at => { let n = 0, f = 1, b; do { b = module[at++]; n += (b & 127) * f; f *= 128 } while (b & 128); return [n, at] }
+  for (let at = 8; at < module.length;) {
+    const [size, begin] = read(at + 1)
+    if (module[at] === 5) {
+      let pages = 0, next = begin + 1
+      for (let k = module[begin]; k > 0; k--) {
+        if (module[next] !== 1) throw new Error('a memory of the module has no limit, so it is not metered')
+        const [most, after] = read(read(next + 1)[1])
+        pages += most; next = after
+      }
+      return pages / 16
+    }
+    at = begin + size
+  }
+  throw new Error('the module has no memory')
+}
+
+/** MODULE with LIBRARY (the bytes of an archive) loaded: the same module, whose first memory begins as `load` left it. The same bytes on every computer.
+ * MODULE is metered (`general.sh`), and loading may take `fuel`. Throws an `Error` if the library doesn't load. */
+export const imageOf = (module, library, options, {fuel = 2n ** 62n, say = () => {}} = {}) => {
+  let said = ''
+  const host = wasi(['antt-core', ...options, 'library.a'], (_, b) => { said = (said + b).slice(-4000); say(b) }, [`ANTT_WASM_MEMORY=${mostMemory(module)}`])
+  const instance = new WebAssembly.Instance(new WebAssembly.Module(module), host.imports), own = instance.exports
+  host.memory = own.memory
+  own.__chronolog_fuel.value = fuel
+  own._initialize?.()
+  const status = enter(instance, 'load', library)
+  if (status !== 0) throw new Error(`the library doesn't load (status ${status}): ${said.trim()}`)
+  return with_memory(Buffer.from(module), Buffer.from(own.memory.buffer))
 }
 
 if (process.argv[1]?.endsWith('image.mjs')) {
   const [from, library, to, ...words] = process.argv.slice(2)
   const options = words.map(it => it.startsWith('@') ? readFileSync(it.slice(1), 'utf8').trimEnd() : it)
-  const module = readFileSync(from), host = wasi(['antt-core', ...options, basename(library)], (_, b) => process.stderr.write(b),
-    [`ANTT_WASM_MEMORY=${process.env.MEMORY ?? 1024}`])
-  const instance = new WebAssembly.Instance(new WebAssembly.Module(module), host.imports)
-  host.memory = instance.exports.memory
-  instance.exports._initialize?.()
-  const status = enter(instance, 'load', readFileSync(library))
-  if (status !== 0) { console.error(`memory ${instance.exports.memory.buffer.byteLength / 2 ** 20} MiB`); process.exit(status) }
-  const image = with_memory(module, Buffer.from(instance.exports.memory.buffer))
+  const image = imageOf(readFileSync(from), readFileSync(library), options, {say: b => process.stderr.write(b)})
   writeFileSync(to, image)
-  console.error(`${to}: ${image.length} bytes, memory ${instance.exports.memory.buffer.byteLength / 2 ** 20} MiB`)
+  console.error(`${to}: ${image.length} bytes`)
 }

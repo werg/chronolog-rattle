@@ -1,4 +1,4 @@
-// node link.mjs MODULE.wasm OUT.wasm [SHELL.wasm]: from a module whose file keeps its promise (`Wasm.Promise.FileKeeps`) to a contract without imports, as
+// link(MODULE, SHELL): from a module whose file keeps its promise (`Wasm.Promise.FileKeeps`) to a contract without imports, as
 // Chronolog runs it: `memory`, `alloc(length)` and `call(pointer, length)`, which gives the answer's place times 2^32 plus its length.
 //
 // The six functions and the memory that such a module asks of its host (`asked` in ../model/src/Promise.antt) become part of it:
@@ -19,7 +19,6 @@
 // Without a SHELL the contract takes and gives the program's own bytes.
 //
 // The same modules give the same bytes everywhere, so whoever checks a proof links them again and compares. Anything unknown is refused.
-import { readFileSync, writeFileSync } from 'node:fs';
 
 const PAGE = 65536, MOST_PAGES = 1024;
 /// Without a shell: where the input and the answer lie, and how long they may be. Nothing lies in the first page.
@@ -353,16 +352,3 @@ export const link = (program, around) => {
     section(11, [...theirs.data, ...it.data(pages, base)]),
   ]));
 };
-
-if (process.argv[1]?.endsWith('link.mjs')) {
-  const [from, to, around] = process.argv.slice(2);
-  try {
-    const linked = link(readFileSync(from), around && readFileSync(around));
-    writeFileSync(to, linked);
-    console.log(`${to}: ${linked.length} bytes`);
-  } catch (error) {
-    if (!(error instanceof NotLinked)) throw error;
-    console.error(`NOT LINKED: ${error.message}`);
-    process.exitCode = 1;
-  }
-}

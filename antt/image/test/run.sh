@@ -1,7 +1,7 @@
 #!/bin/bash
 # run.sh LIBRARY.a IMAGE.wasm...: the images hold the library. Each has to give the native checker's verdict on small proofs that nest up to
 # 100,000 deep, on proofs of something else than was asked, and on 60 files with one bit changed, or none (status 3). It may never pass what the native checker does not.
-# A metered image (of 128 MiB) has to use the same fuel each time, to end with that much, and to give no verdict with one less.
+# A metered image (of 128 MiB: `MEMORY=128 general.sh`) has to use the same fuel each time, to end with that much, and to give no verdict with one less.
 set -uo pipefail
 here=$(cd "$(dirname "$(realpath "$0")")" && pwd); root=$(cd "$here/../.." && pwd)
 antt=$("$root/build.sh") || exit 1

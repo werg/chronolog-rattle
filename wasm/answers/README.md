@@ -11,10 +11,10 @@ A program may use a heap (`Box`, `Vec`, `String`, `BTreeMap`), recursion and cal
 | Step | Who | |
 | --- | --- | --- |
 | `law.sh LAW OUT` | the law's owner, once | what a submission's proof may cite: the logic, and the library functions that the law's own program and its samples (`LAW/examples`) use |
-| `pin.sh OUT SHELL.wasm EXIT.wasm` | the law's owner, once | the checker for any device, and `spec.json`, which the ledger names by its hash |
+| `cli.mjs pin OUT LAW.law --shell SHELL.wasm --exit EXIT.wasm` | the law's owner, once | the law in one file, for whoever checks contracts under it, and as a ledger names it |
 | `LAW=OUT admit.sh LAW SUBMISSION` | the author | ADMITTED or NOT ADMITTED, over that very library |
-| `link.mjs`, `claim.mjs pack` | the author | the contract, which imports nothing, and the file with its proof |
-| `claim.mjs check` | each member who says so on the ledger, and whoever wants to know | `passed`, `refused` or `not judged` |
+| `cli.mjs join LAW.law` | the author | the contract, which imports nothing, and the file with its proof |
+| `cli.mjs check LAW.law` | each member who says so on the ledger, and whoever wants to know | `passed`, `refused` or `not judged` |
 
 The first and the third take a Linux computer with an x86-64 processor, because Rattle's compiler does. The others run wherever Node does.
 
@@ -22,9 +22,11 @@ The first and the third take a Linux computer with an x86-64 processor, because 
 | --- | --- |
 | `build.sh FOLDER` | From the program in FOLDER to its module and the checked proof, in `../out/NAME.kept`. Its head says what FOLDER holds |
 | `admit.sh LAW SUBMISSION` | The same for somebody else's part of a program whose promise is LAW's. ADMITTED or NOT ADMITTED |
-| `law.sh`, `pin.sh`, `offer` | Above. `offer` lists the logic that every law offers |
-| `link.mjs MODULE.wasm OUT.wasm [SHELL.wasm]` | Makes the host part of the module, so that a log runs it: `memory`, `alloc` and `call`, and no imports. SHELL is a contract of the law's owner that asks the program (`proved.answer`) and says the rest itself |
-| `claim.mjs` | What a ledger's member runs: is this contract SHELL around a program that is proved to keep the law? It links the two again and compares |
+| `law.sh`, `offer` | Above. `offer` lists the logic that every law offers |
+| `cli.mjs` | The command line of the three below. They and the general checker are the package [`@chronolog/proof-checker`](../../chronolog/checker/README.md) |
+| `link.mjs` | Makes the host part of the module, so that a log runs it: `memory`, `alloc` and `call`, and no imports. SHELL is a contract of the law's owner that asks the program (`proved.answer`) and says the rest itself |
+| `law.mjs` | A law in one file, and the law's own checker of it and of the general one (`../../antt/image/general.sh`): the same bytes on every computer, in some seconds |
+| `claim.mjs` | What a ledger's member asks: is this contract SHELL around a program that is proved to keep the law? It links the two again and compares |
 | `plain.mjs LAW` | What the compiler found, in plain words |
 | `statement.mjs MODULE.wasm PROMISE` | The question for the checker, made of the file's own bytes |
 | `src/`, `specs/`, `proofs/` | The crate `answers`: read the input, give the answer, and rows of numbers as bytes. `specs/Lemmas` helps with a program's own proofs |

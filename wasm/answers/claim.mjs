@@ -1,14 +1,13 @@
 // What a member of a ledger runs before saying that a contract keeps a law (Chronolog Ledger's docs/specs/17-LAWS.md, §5 and §6).
 //
-// node claim.mjs pack PROGRAM.wasm SUBMISSION.a PROOF: puts into one file what shows it: the program as it was proved, and its proof.
-// node claim.mjs check SPEC.json CHECKER.wasm CONTRACT.wasm PROOF [SHELL.wasm]: the verdict as JSON, on the bytes of the contract as it lies on the log.
+// `cli.mjs` is its command line, and `law.mjs` makes the checker.
 //
-// SPEC is the law as its owner pinned it, and all that decides follows from it and from the bytes, nothing from whoever runs this:
-//   checker         the hash of CHECKER, the metered image of `antt-core` (law.sh makes it). In its memory lie the library with the law, what a submission may
+// `spec` is the law as its owner pinned it, and all that decides follows from it and from the bytes, nothing from whoever runs this:
+//   checker         the hash of `checker`, the metered image of `antt-core` (`checkerOf`). In its memory lie the library with the law, what a submission may
 //                   name, which theorems were checked before, and the limits
 //   statement       what is to be proved, a core term with one gap `{file}` for the program's bytes
 //   exit            the owner's contract that answers once a program is convicted, or null. The ledger's concern, not the check's
-//   shell           the hash of SHELL, what the law's owner puts around every program (`link.mjs`), or null
+//   shell           the hash of `shell`, what the law's owner puts around every program (`link.mjs`), or null
 //   maxFuel, maxMemoryBytes   what a check may take
 //
 // The contract has to be the one that `link` makes of the program and the shell, so a proof about one program is none for another.
@@ -17,7 +16,6 @@
 // `marks` stand for the run: what fuel it took, and the memory that it left. Nobody has them who didn't run it or was told, and a ledger lets a contract in only if all
 // who say so commit to the same ones before they show them.
 import { createHash } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
 import { enter, judge, wasi } from '../../antt/image/image.mjs';
 import { NotLinked, link } from './link.mjs';
 import { fileTerm } from './statement.mjs';
@@ -43,10 +41,12 @@ const unpack = (proof) => {
 /** A law that can't be checked as it is written, or is another one: whoever runs this is mistaken, and it is no verdict. */
 export class WrongLaw extends Error {}
 const need = (is, why) => { if (!is) throw new WrongLaw(why); };
-const hex = (bytes) => Buffer.from(bytes).toString('hex');
+export const hex = (bytes) => Buffer.from(bytes).toString('hex');
 
-/** Whether the bytes of `contract` keep the law of `spec`: `{ verdict, status, reason, marks, fuel }`. `shell`: null if the law has none. */
-export const checkClaim = ({ spec, checker, contract, proof, shell = null }) => {
+/** Whether the bytes of `contract` keep the law of `spec`: `{ verdict, status, reason, marks, fuel }`, and `module` and `proof`, the hashes of what was asked about.
+ * `shell`: null if the law has none. `checkClaim({ ...law, checker, contract, proof })` for a law of `readLaw`. */
+export const checkClaim = (asked) => ({ ...verdictOn(asked), module: contentRef(asked.contract), proof: contentRef(asked.proof) });
+const verdictOn = ({ spec, checker, contract, proof, shell = null }) => {
   need(hex(contentRef(checker)) === spec.checker, 'this is another checker than the law\'s');
   need((shell && hex(contentRef(shell))) === spec.shell, 'this is another shell than the law\'s');
   need(spec.statement.split(GAP).length === 2 && /^"[^"]+" : /.test(spec.statement), `a statement is '"NAME" : TYPE' with one ${GAP}`);
@@ -84,17 +84,3 @@ export const checkClaim = ({ spec, checker, contract, proof, shell = null }) => 
   taken.writeBigUInt64BE(BigInt(memory.byteLength / PAGE), 8);
   return { verdict, status, reason: '', fuel, marks: sha256('chronolog-rattle/marks/v1', contentRef(checker), contentRef(contract), contentRef(proof), taken, new Uint8Array(memory)) };
 };
-
-if (process.argv[1]?.endsWith('claim.mjs')) {
-  const [what, ...files] = process.argv.slice(2);
-  if (what === 'pack' && files.length === 3) writeFileSync(files[2], pack(readFileSync(files[0]), readFileSync(files[1])));
-  else if (what === 'check' && (files.length === 4 || files.length === 5)) {
-    const [spec, checker, contract, proof, shell = null] = files.map((it) => readFileSync(it));
-    const { verdict, status, reason, marks, fuel } = checkClaim({ spec: JSON.parse(spec), checker, contract, proof, shell });
-    console.log(JSON.stringify({ verdict, status, reason, module: hex(contentRef(contract)), proof: hex(contentRef(proof)), marks: marks && hex(marks), fuel: `${fuel}` }, null, 1));
-    process.exitCode = { passed: 0, refused: 1, 'not judged': 4 }[verdict];
-  } else {
-    console.error('claim.mjs pack PROGRAM.wasm SUBMISSION.a PROOF | check SPEC.json CHECKER.wasm CONTRACT.wasm PROOF [SHELL.wasm]');
-    process.exitCode = 2;
-  }
-}

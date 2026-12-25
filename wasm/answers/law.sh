@@ -8,7 +8,7 @@
 #   own/, samples/NAME/   LAW's own program and each folder in LAW/examples, with their proofs
 # **A submission may use the functions of Rattle's library that LAW or a sample uses.** Whoever wants to offer more adds a sample that uses it. What a sample
 # adds is 0.2 to some 5 MB (`BTreeMap`), and all of the usual crates would be 250 MB, which is too much for a member's device.
-# Then `LAW=OUT admit.sh LAW SUBMISSION` says whether somebody's program gets in, and `pin.sh` makes what a ledger's members check it with.
+# Then `LAW=OUT admit.sh LAW SUBMISSION` says whether somebody's program gets in, and `cli.mjs pin` puts it into one file for a ledger's members.
 set -euo pipefail
 shopt -s inherit_errexit
 here=$(cd "$(dirname "$(realpath "$0")")" && pwd) law=$(realpath "$1") name=$(basename "$(realpath "$1")") out=$2

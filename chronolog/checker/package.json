@@ -1,0 +1,12 @@
+{
+  "name": "@chronolog/proof-checker",
+  "version": "0.1.0",
+  "description": "Checks that a WebAssembly contract is proved to keep a law, for members of a Chronolog ledger. The same verdict on every computer.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": { "proof-checker": "wasm/answers/cli.mjs" },
+  "exports": { ".": { "types": "./index.d.ts", "default": "./index.mjs" } },
+  "engines": { "node": ">=22" },
+  "publishConfig": { "access": "public" },
+  "repository": { "type": "git", "url": "git+https://github.com/werg/chronolog-rattle.git", "directory": "chronolog/checker" }
+}
