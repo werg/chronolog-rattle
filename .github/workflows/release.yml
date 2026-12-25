@@ -1,0 +1,100 @@
+# Builds @chronolog/proof-checker from its sources, and publishes it to npm if its version isn't there yet.
+# It publishes nothing but the checker that chronolog/checker/checker.sha256 names, since every law is pinned for one checker.
+# npm knows this file and the environment `release` by name (the package's settings, Trusted Publisher), so no token lies anywhere.
+name: Release proof-checker
+
+on:
+  push:
+    branches: [main]
+    paths: ['chronolog/checker/**', 'antt/**', 'wasm/answers/**', '.github/workflows/release.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      publish: ${{ steps.version.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: version
+        run: |
+          set -euo pipefail
+          version=$(jq -er .version chronolog/checker/package.json)
+          status=$(curl --silent --show-error --retry 3 --output /dev/null --write-out '%{http_code}' "https://registry.npmjs.org/@chronolog%2fproof-checker/$version")
+          case "$status" in 200) publish=false ;; 404) publish=true ;; *) echo "npm answered $status"; exit 1 ;; esac
+          echo "version $version, to publish: $publish"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.publish == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          # Its build meters the checker. Another version of it may make another checker
+          repository: werg/chronolog
+          ref: 19ac02d27bc22c89af0368560a0d7f2c0c9dcc5e
+          path: chronolog-source
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: chronolog-source/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install Chronolog's build tools
+        run: pnpm --dir chronolog-source install --frozen-lockfile --ignore-scripts
+      - name: Build the checker
+        run: |
+          set -euo pipefail
+          (cd antt && rustup toolchain install && rustup component add rust-src && rustup target add wasm32-wasip1 && rustc --version)
+          CHRONOLOG="$PWD/chronolog-source" JOBS=4 antt/image/general.sh
+          sha256sum wasm/out/checker.wasm
+      - name: Pack it, if it is the one that laws are pinned for, and try the archive
+        run: chronolog/checker/pack.sh package
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: package/chronolog-proof-checker-*.tgz
+      - uses: actions/upload-artifact@v7
+        with:
+          name: proof-checker-${{ github.sha }}
+          path: package/chronolog-proof-checker-*.tgz
+          if-no-files-found: error
+
+  publish:
+    needs: [plan, build]
+    if: needs.plan.outputs.publish == 'true' && github.repository == 'werg/chronolog-rattle' && github.ref == 'refs/heads/main'
+    environment: release
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: proof-checker-${{ github.sha }}
+          path: package
+      - name: Publish to npm as this workflow
+        run: |
+          set -euo pipefail
+          npm install --global npm@11.15.0 --ignore-scripts --registry=https://registry.npmjs.org
+          archives=(package/chronolog-proof-checker-*.tgz)
+          test "${#archives[@]}" -eq 1
+          npm publish "./${archives[0]}" --access public --registry=https://registry.npmjs.org
