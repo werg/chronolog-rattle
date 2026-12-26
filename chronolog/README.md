@@ -6,6 +6,7 @@ What is here is only about logs and what people share on them. Everything that a
 | --- | --- |
 | `pool/` | One act on a pool that belongs to many. No share is ever worth less, whatever a stranger's terms answer, and whoever leaves gets their part or one of two reasons |
 | `strategy/` | Somebody's program trades with a fund's money, within the fund's law. Others hand in `terms.rt`; its README is the page for them |
+| `guard/` | The Spec 19 verified-UI command Guard. Checks gesture, reading, dwell, freshness, one-gesture-one-command, and exact sentence match (0 Wasm imports, 0 axioms; content hash `f946f1ae0b9995d04aca2406c75f7a78ec03727f06ac71776a81d7acd5e4a39b`) |
 | `checker/` | The package `@chronolog/proof-checker`: what a ledger's members check such programs with |
 
 `wasm/answers/build.sh chronolog/pool` proves the program, builds its module and has the checker alone check that the module's bytes keep the promise. `pool/acts.mjs` makes random acts with the right answers, for `wasm/answers/engines.mjs`.

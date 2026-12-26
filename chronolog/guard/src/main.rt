@@ -1,0 +1,58 @@
+//! Verified Guard Core (Chronolog Ledger Spec 19 §5).
+//!
+//! Decides whether a UI gesture may emit a command, pause for a Guard Top-Layer confirmation sheet,
+//! or be denied. Every single safety invariant is proved directly over the emitted `.wasm` bytes
+//! (`specs/Promise.antt`, `Wasm.Promise.FileKeeps Passes FILE`).
+
+#![never_panics]
+#![targets("x86_64-linux")]
+
+use answers::word;
+
+#[total]
+fn check_words(
+    c0: u64, c1: u64, c2: u64, c3: u64,
+    s0: u64, s1: u64, s2: u64, s3: u64,
+    r0: u64, r1: u64, r2: u64, r3: u64,
+    allowed: u64, exp_kind: u64, act_kind: u64, unread: u64, fresh: u64,
+) -> u8
+    ensures {
+        specs.Verdict c0 c1 c2 c3 s0 s1 s2 s3 r0 r1 r2 r3 allowed exp_kind act_kind unread fresh [ result ]
+    }
+{
+    if allowed != 1 || fresh != 1 || exp_kind != act_kind || c0 != s0 || c1 != s1 || c2 != s2 || c3 != s3 {
+        0
+    } else if exp_kind == 3 {
+        2
+    } else if exp_kind < 3 && unread == 0 && c0 == r0 && c1 == r1 && c2 == r2 && c3 == r3 {
+        1
+    } else {
+        0
+    }
+}
+
+/// Input layout: 136 bytes = 17 little-endian u64 words.
+/// Output: 1 byte ([1] PERMIT, [2] SHEET_PENDING, [0] DENY).
+#[total]
+fn decide(given: &[u8; 137]) -> [u8; 1]
+    ensures { specs.Passes (take 136 given.now) result }
+{
+    let v = check_words(
+        word(given, 0), word(given, 1), word(given, 2), word(given, 3),
+        word(given, 4), word(given, 5), word(given, 6), word(given, 7),
+        word(given, 8), word(given, 9), word(given, 10), word(given, 11),
+        word(given, 12), word(given, 13), word(given, 14), word(given, 15), word(given, 16),
+    );
+    [v]
+}
+
+fn main() -> u8
+    always io { specs.Own (specs.Answers specs.Passes) io.log }
+{
+    let mut given = [0; 137];
+    let Some(136) = answers::input(&mut given) else {
+        return 1;
+    };
+    let out = decide(&given);
+    if answers::answer(&out) { 0 } else { 1 }
+}

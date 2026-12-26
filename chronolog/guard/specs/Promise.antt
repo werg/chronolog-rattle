@@ -1,0 +1,71 @@
+-- Formal specification of the Verified UI Guard Core (Chronolog Ledger Spec 19 §5).
+from Prim.Native.Nat use ℕ, ◌<◌
+pub from Rattle.answers.specs use word
+from native.List use length
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+mod _ (c0 c1 c2 c3 s0 s1 s2 s3 r0 r1 r2 r3 allowed exp_kind act_kind unread fresh : ℕ) where
+  abbrev pub StableW : Type 0
+  StableW =
+      (allowed ≡ 1) × (fresh ≡ 1) × (exp_kind ≡ act_kind)
+      × (c0 ≡ s0) × (c1 ≡ s1) × (c2 ≡ s2) × (c3 ≡ s3)
+
+  abbrev pub RenderedW : Type 0
+  RenderedW = (c0 ≡ r0) × (c1 ≡ r1) × (c2 ≡ r2) × (c3 ≡ r3)
+
+  abbrev pub PermitCondW : Type 0
+  PermitCondW = StableW × (exp_kind < 3) × (unread ≡ 0) × RenderedW
+
+  abbrev pub SheetCondW : Type 0
+  SheetCondW = StableW × (exp_kind ≡ 3)
+
+  abbrev pub Verdict : List ℕ → Type 0
+  Verdict answer =
+      ((answer ≡ [ 1 ]) × PermitCondW)
+      ⊎ (((answer ≡ [ 2 ]) × SheetCondW)
+         ⊎ ((answer ≡ [ 0 ]) × (¬ PermitCondW) × (¬ SheetCondW)))
+
+mod _ (input : List ℕ) where
+  abbrev pub Stable : Type 0
+  Stable =
+      StableW (word input 0) (word input 1) (word input 2) (word input 3)
+              (word input 4) (word input 5) (word input 6) (word input 7)
+              (word input 8) (word input 9) (word input 10) (word input 11)
+              (word input 12) (word input 13) (word input 14) (word input 15) (word input 16)
+
+  abbrev pub RenderedMatch : Type 0
+  RenderedMatch =
+      RenderedW (word input 0) (word input 1) (word input 2) (word input 3)
+                (word input 4) (word input 5) (word input 6) (word input 7)
+                (word input 8) (word input 9) (word input 10) (word input 11)
+                (word input 12) (word input 13) (word input 14) (word input 15) (word input 16)
+
+  abbrev pub PermitCond : Type 0
+  PermitCond =
+      PermitCondW (word input 0) (word input 1) (word input 2) (word input 3)
+                  (word input 4) (word input 5) (word input 6) (word input 7)
+                  (word input 8) (word input 9) (word input 10) (word input 11)
+                  (word input 12) (word input 13) (word input 14) (word input 15) (word input 16)
+
+  abbrev pub SheetCond : Type 0
+  SheetCond =
+      SheetCondW (word input 0) (word input 1) (word input 2) (word input 3)
+                 (word input 4) (word input 5) (word input 6) (word input 7)
+                 (word input 8) (word input 9) (word input 10) (word input 11)
+                 (word input 12) (word input 13) (word input 14) (word input 15) (word input 16)
+
+mod _ (input answer : List ℕ) where
+  abbrev pub Permit : Type 0
+  Permit = (answer ≡ [ 1 ]) × PermitCond input
+
+  abbrev pub Sheet : Type 0
+  Sheet = (answer ≡ [ 2 ]) × SheetCond input
+
+  abbrev pub Deny : Type 0
+  Deny = (answer ≡ [ 0 ]) × (¬ PermitCond input) × (¬ SheetCond input)
+
+  -- Complete, unambiguous Guard verdict over the exact input bytes.
+  unfoldable pub Passes : Type 0
+  Passes = (length input ≡ 136) × (Permit ⊎ (Sheet ⊎ Deny))

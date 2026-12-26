@@ -1,0 +1,76 @@
+-- Double-negation stability of the Guard promise (`Told.Firm`) so the proof transfers to the emitted Wasm module.
+from Prim.Native.Nat use ℕ
+from Rattle.guard.specs.Promise use Deny, Passes, Permit, PermitCond, RenderedMatch, Sheet, SheetCond, Stable
+from Told.Firm use Firm, each, either, less, part, same, same_list
+from WasmBackend.Proof.Promised use Stable as StablePromise
+from native.Decide use ℕ_discrete
+from native.List use get_or
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ◌≡◌
+
+mod _ (input answer : List ℕ) where
+  stable_cond : Firm (Stable input)
+  stable_cond never =
+      ( part (λ it. it.0) same never
+      , part (λ it. it.1) same never
+      , part (λ it. it.2) same never
+      , part (λ it. it.3) same never
+      , part (λ it. it.4) same never
+      , part (λ it. it.5) same never
+      , part (λ it. it.6) same never )
+
+  rendered_match : Firm (RenderedMatch input)
+  rendered_match never =
+      ( part (λ it. it.0) same never
+      , part (λ it. it.1) same never
+      , part (λ it. it.2) same never
+      , part (λ it. it.3) same never )
+
+  permit_cond : Firm (PermitCond input)
+  permit_cond never =
+      ( part (λ it. it.0) stable_cond never
+      , part (λ it. it.1) less never
+      , part (λ it. it.2) same never
+      , part (λ it. it.3) rendered_match never )
+
+  sheet_cond : Firm (SheetCond input)
+  sheet_cond never = (part (λ it. it.0) stable_cond never, part (λ it. it.1) same never)
+
+  permit : Firm (Permit input answer)
+  permit never = (part (λ it. it.0) same_list never, part (λ it. it.1) permit_cond never)
+
+  sheet : Firm (Sheet input answer)
+  sheet never = (part (λ it. it.0) same_list never, part (λ it. it.1) sheet_cond never)
+
+  deny : Firm (Deny input answer)
+  deny never =
+      ( part (λ it. it.0) same_list never
+      , λ p. never (λ it. it.1 p)
+      , λ s. never (λ it. it.2 s) )
+
+  first_is : {n : ℕ} → answer ≡ [ n ] → get_or answer 0 0 ≡ n
+  first_is is = ap (λ l. get_or l 0 0) is
+
+  sheet_or_deny : Firm (Sheet input answer ⊎ Deny input answer)
+  sheet_or_deny =
+      either (ℕ_discrete (get_or answer 0 0) 2)
+        (λ it. first_is it.0)
+        (λ it is. absurd (omega (first_is it.0, is)))
+        sheet deny
+
+  verdict : Firm (Permit input answer ⊎ (Sheet input answer ⊎ Deny input answer))
+  verdict =
+      either (ℕ_discrete (get_or answer 0 0) 1)
+        (λ it. first_is it.0)
+        (λ it is. elim it [
+          | inl s ↦ absurd (omega (first_is s.0, is))
+          | inr d ↦ absurd (omega (first_is d.0, is))
+        ])
+        permit sheet_or_deny
+
+pub stable : StablePromise Passes
+unfolding Passes
+stable input answer never =
+    ( part (λ it. it.0) same never
+    , part (λ it. it.1) (verdict input answer) never )

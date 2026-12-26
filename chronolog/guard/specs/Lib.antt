@@ -1,0 +1,4 @@
+-- The Guard's promise about its input and 1-byte verdict.
+pub mod Promise
+pub from Rattle.answers.specs use Answers, Own, word
+pub from Rattle.guard.specs.Promise use Passes, Verdict
